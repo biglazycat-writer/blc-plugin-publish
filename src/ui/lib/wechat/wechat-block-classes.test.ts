@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { exportWechatHtmlFromJson } from './wechat-export'
+import { getWeChatTheme, WECHAT_THEMES } from './wechat-themes'
+import { docFromMarkdown } from '../content-model'
 import { parseThemeSource } from '../editor-themes/theme-parse'
 
 /**
@@ -106,7 +108,7 @@ describe('导出的目录（[TOC]）', () => {
     ],
   }
 
-  it('占位段落变成目录块，条目只收 H2', () => {
+  it('占位段落变成目录块，条目只收映射后的一级标题', () => {
     const html = exportWechatHtmlFromJson(doc, TOC_THEME)
     const nav = /<nav[^>]*>[\s\S]*?<\/nav>/.exec(html)?.[0] ?? ''
 
@@ -130,7 +132,7 @@ describe('导出的目录（[TOC]）', () => {
     expect(html).toContain('border-bottom: 1px dotted #cccccc')
   })
 
-  it('没有 H2 时整块不输出，而不是留一个空目录框', () => {
+  it('没有正文标题时不输出空目录框', () => {
     const html = exportWechatHtmlFromJson(
       {
         type: 'doc',
@@ -145,4 +147,38 @@ describe('导出的目录（[TOC]）', () => {
     expect(html).not.toContain('[TOC]')
     expect(html).not.toContain('<nav')
   })
+})
+
+it('文章由一个 Markdown 标题组成时仍能导出正文', () => {
+  const doc = docFromMarkdown('# 花了半年，我做了个写作软件')
+  const html = exportWechatHtmlFromJson(doc, getWeChatTheme(null))
+  const body = new DOMParser().parseFromString(html, 'text/html')
+  expect(body.querySelector('h1')?.textContent).toBe('花了半年，我做了个写作软件')
+})
+
+it('各预设均输出独立样式，正文标题保持两级', () => {
+  const doc = docFromMarkdown('# 测试标题\n\n一段**正文**。\n\n## 小节\n\n#### 深层小节\n\n> 引用\n\n- 条目')
+  const outputs = WECHAT_THEMES.map(theme => {
+    const html = exportWechatHtmlFromJson(doc, theme)
+    const body = new DOMParser().parseFromString(html, 'text/html')
+    expect([...body.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(node => node.tagName), theme.name)
+      .toEqual(['H1', 'H2', 'H2'])
+    expect(body.querySelector('style, link'), theme.name).toBeNull()
+    return html
+  })
+  expect(new Set(outputs).size).toBe(WECHAT_THEMES.length)
+})
+
+it('正文微调覆盖原主题字号和行距，保留主题色', () => {
+  const doc = docFromMarkdown('# 清绿标题\n\n## 清绿小节\n\n示例正文。')
+  const html = exportWechatHtmlFromJson(doc, getWeChatTheme('wechat-green'), {
+    fontSize: 18, lineHeight: 1.7, paragraphSpacing: 0.6, headingScale: 1,
+  })
+  const body = new DOMParser().parseFromString(html, 'text/html')
+  // jsdom 的 CSSOM 解析不了 h1 上的 linear-gradient，整块声明会被丢掉，只能读原始 style 串。
+  expect(body.querySelector('h1')?.getAttribute('style')).toContain('font-size: 25px')
+  expect(body.querySelector('h2')?.getAttribute('style')).toMatch(/#1b4c40/i)
+  expect(body.querySelector('p')?.style.fontSize).toBe('18px')
+  expect(body.querySelector('p')?.style.lineHeight).toBe('1.7')
+  expect(body.querySelector('p')?.style.marginBottom).toBe('0.6em')
 })

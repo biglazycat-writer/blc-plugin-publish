@@ -891,463 +891,250 @@
   color: var(--text-secondary, #c7c7cc);
 }
 .lbCheckRow input { margin: 0; }
-.wechatPreview {
-  max-height: 240px;
-  overflow: auto;
-  padding: 12px 14px;
-  border: 1px solid var(--border-subtle, #2e2e38);
-  border-radius: 8px;
-  background: #fff;
-  color: #222;
-  font-size: var(--fs-ui);
-  line-height: 1.7;
-}
-.wechatPreview img { max-width: 100%; height: auto; }
-
-/* WeChat publish: theme chooser chips. Each chip shows the theme accent as a
-   swatch so the palette is recognizable before opening the preview. */
-.wechatThemeChoices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.wechatThemeChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 12px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: var(--fs-body);
-  cursor: pointer;
-  transition: border-color var(--ease-fast), color var(--ease-fast), background var(--ease-fast);
-}
-
-.wechatThemeChip:hover {
-  border-color: var(--border-strong);
-  color: var(--text-primary);
-}
-
-.wechatThemeChip.active {
-  border-color: var(--accent);
-  color: var(--text-primary);
-  background: var(--fill-light);
-}
-
-.wechatThemeSwatch {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  flex: 0 0 auto;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
-}
-
-.wechatThemeName {
-  line-height: 1;
-}
-
-/* ===== WeChat publish modal ===== */
-.wechatPublishModal {
-  width: min(1040px, 94vw);
-  max-width: 1040px;
-  display: flex;
-  flex-direction: column;
-  max-height: 88vh;
-}
-
-.wechatPublishBody {
-  display: flex;
-  gap: 0;
-  min-height: 0;
-  flex: 1 1 auto;
-  border-top: 1px solid var(--border-light);
-}
-
-/* Left options panel */
-.wechatPublishPanel {
-  flex: 0 0 340px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 18px;
-  overflow-y: auto;
-  border-right: 1px solid var(--border-light);
-}
-
-.wechatImageNote {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 10px;
-  font-size: var(--fs-meta);
-  line-height: 1.5;
-  color: var(--text-secondary);
-  background: var(--fill-subtle);
-  border-radius: var(--radius-md);
-}
-.wechatImageNote svg {
-  flex: 0 0 auto;
-  color: var(--accent);
-}
-
-.wechatThemeSectionLabel {
-  font-size: var(--fs-meta);
-  font-weight: 600;
-  color: var(--text-secondary);
-  margin-top: 8px;
-}
-
-.wechatThemeDesc {
-  margin: 0;
-  font-size: var(--fs-meta);
-  line-height: 1.5;
-  color: var(--text-tertiary);
-}
-
-.wechatLayoutTools {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.wechatAnnotateBtn {
-  flex: 1 1 auto;
-  justify-content: center;
-}
-
-.wechatAnnotateClear {
-  flex: 0 0 auto;
-  padding: 5px 9px;
-  font-size: var(--fs-meta);
-  color: var(--text-secondary);
-  background: transparent;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-.wechatAnnotateClear:hover {
-  color: var(--text-primary);
-  background: var(--fill-light);
-}
-
-.wechatPlanChips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.wechatPlanChip {
-  padding: 2px 8px;
-  font-size: var(--fs-micro);
-  line-height: 1.7;
-  color: var(--text-secondary);
-  background: var(--fill-subtle);
-  border-radius: 999px;
-}
-
-/* Right preview */
-.wechatPublishPreview {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  background: var(--fill-subtle);
-}
-
-.wechatPreviewBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 16px;
-  font-size: var(--fs-meta);
-  color: var(--text-tertiary);
-  border-bottom: 1px solid var(--border-light);
-}
-.wechatPreviewTheme {
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.wechatPhoneFrame {
-  flex: 1 1 auto;
-  display: flex;
-  justify-content: center;
-  padding: 18px;
-  overflow: auto;
-}
-
-.wechatPhoneScreen {
-  width: 375px;
-  max-width: 100%;
-  height: 100%;
-  min-height: 480px;
-  border: 1px solid var(--border-light);
-  border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08);
-}
-
-.wechatPublishMsg {
-  padding: 10px 18px 0;
-}
-
-.wechatSpin {
-  animation: wechatSpin 0.8s linear infinite;
-}
-@keyframes wechatSpin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (max-width: 820px) {
-  .wechatPublishBody {
-    flex-direction: column;
-  }
-  .wechatPublishPanel {
-    flex: 0 0 auto;
-    border-right: none;
-    border-bottom: 1px solid var(--border-light);
-  }
-}
-
-
-/* ===== WeChat editor-style publishing workspace ===== */
-.wechatPublishMode .neEditorBody {
-  position: relative;
-}
-
+/* Publishing workspace */
 .wechatPublishWorkspace {
-  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--bg-surface);
 }
-
-.wechatPublishWorkspace .wechatPublishBody {
+.wechatPublishBody {
   display: grid;
-  /* 发布配置列给足 300–380px：封面卡片、留言开关和主题网格都在这一列，
-     压到 280px 时模式胶囊会换行、卡片显挤。 */
-  grid-template-columns: minmax(280px, 0.95fr) minmax(320px, 1.2fr) minmax(300px, 380px);
-  flex: 1 1 auto;
+  grid-template-columns: minmax(260px, .82fr) minmax(370px, 1.24fr) minmax(270px, 326px);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
   min-height: 0;
-  overflow: hidden;
-  border-top: 0;
+  gap: 12px;
+  padding: 14px 18px 9px;
 }
-
 .wechatArticleSourcePane,
 .wechatPublishPreview,
 .wechatPublishSettings {
-  min-width: 0;
-  min-height: 0;
-}
-
-.wechatArticleSourcePane {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
-  border-right: 1px solid var(--border-light);
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
   background: var(--bg-surface);
+  box-shadow: 0 1px 2px rgba(24, 46, 39, .04);
 }
-
 .wechatPaneHeader {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
-  flex: 0 0 auto;
-  min-height: 42px;
-  padding: 0 14px;
+  gap: 8px;
+  min-height: 49px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--border-light);
-  color: var(--text-secondary);
-  font-size: var(--fs-meta);
-  font-weight: 600;
+  color: var(--text-primary);
+  font-size: var(--fs-ui);
+  font-weight: 650;
 }
+.wechatPaneHeader > span:first-child { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.wechatPaneHeader > span:first-child svg { color: var(--accent); }
 
-.wechatPaneHeader > span:first-child {
-  display: inline-flex;
+/* Markdown 快捷排版条：贴在源码上方，窄窗口自动折行 */
+.wechatSourceToolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
+  min-height: 43px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border-light);
+  background: var(--bg-elevated);
 }
-
-.wechatPaneHint {
-  color: var(--text-tertiary);
-  font-size: var(--fs-micro);
-  font-weight: 400;
+.wechatSourceTool {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
 }
+.wechatSourceTool:hover { color: var(--accent); background: var(--color-primary-bg); }
+.wechatSourceTool:active { transform: translateY(1px); }
+.wechatSourceTool:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wechatSourceToolGap { width: 1px; height: 16px; margin: 0 5px; background: var(--border-light); }
 
 .wechatArticleSource {
   flex: 1 1 auto;
   width: 100%;
   min-height: 0;
   resize: none;
-  padding: 18px;
-  box-sizing: border-box;
+  padding: 16px 18px 26px;
   border: 0;
   outline: 0;
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  font-family: ui-monospace, SFMono-Regular, Consolas, 'Microsoft YaHei', monospace;
   font-size: 13px;
-  line-height: 1.75;
+  line-height: 1.85;
   tab-size: 2;
 }
+.wechatArticleSource::placeholder { color: var(--text-tertiary); }
+.wechatArticleSource:focus-visible { box-shadow: inset 0 0 0 1px var(--color-primary-light); }
 
-.wechatArticleSource::placeholder {
-  color: var(--text-tertiary);
-}
-
-.wechatArticleSource:focus {
-  background: var(--fill-subtle);
-}
-
-.wechatPublishWorkspace .wechatPublishPreview {
-  background: var(--fill-subtle);
-}
-
-.wechatPublishWorkspace .wechatPhoneFrame {
-  align-items: flex-start;
-}
-
-/* The preview bar doubles as this workspace's action bar, so it wraps to a
-   second row rather than squeezing the three publish buttons. */
-.wechatPublishWorkspace .wechatPreviewBar {
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  padding: 8px 12px;
-}
-
-.wechatPreviewBarInfo {
+.wechatPreviewBar { flex-wrap: wrap; }
+.wechatPreviewDevices, .wechatCompactNav {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--bg-sunken);
 }
-
-.wechatPreviewActions {
+.wechatPreviewDevices button, .wechatCompactNav button {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.wechatPreviewActions .lbBtn {
-  height: 28px;
-  padding: 0 10px;
+  justify-content: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  white-space: nowrap;
   font-size: var(--fs-meta);
+  font-weight: 550;
 }
+.wechatPreviewDevices button[aria-pressed='true'], .wechatCompactNav button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--bg-surface);
+  box-shadow: 0 1px 2px rgba(24, 46, 39, .12);
+}
+.wechatPreviewDevices button:hover, .wechatCompactNav button:hover { color: var(--accent); }
+.wechatPreviewDevices button:focus-visible, .wechatCompactNav button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.wechatPreviewCopy { border-color: var(--border-light); }
 
-.wechatPublishWorkspace .wechatPhoneScreen {
+.wechatPreviewViewport {
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: clamp(10px, 1.5vw, 25px);
+  overflow: auto;
+  background: var(--frame-surface);
+}
+.wechatPreviewFrame {
   flex: 0 0 auto;
   height: 100%;
-  min-height: 560px;
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #e0e6e4, 0 4px 18px rgba(24, 46, 39, .09);
 }
+.wechatPreviewScreen { display: block; width: 100%; height: 100%; border: 0; transform-origin: top left; }
+.wechatPreviewViewport[data-device='desktop'] .wechatPreviewFrame {
+  border-radius: 8px;
+}
+.wechatCompactNav { display: none; }
 
-.wechatPublishSettings {
+.wechatPublishSettingsBody {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 0 16px 20px;
-  overflow-y: auto;
-  border-left: 1px solid var(--border-light);
-  background: var(--bg-surface);
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+  padding: 13px 12px 16px;
 }
-
-.wechatPublishSettings > .wechatPaneHeader {
-  margin: 0 -16px 2px;
-}
-
 .wechatStyleSection {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: 10px;
-  padding-top: 2px;
-  border-top: 1px solid var(--border-light);
+  padding: 13px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-elevated);
 }
-
-.wechatStyleSection .wechatThemeSectionLabel {
-  padding-top: 10px;
-}
-
-.wechatRangeField {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  color: var(--text-secondary);
-  font-size: var(--fs-meta);
-}
-
-.wechatRangeField > span {
+.wechatStyleSection h2 { margin: 0; color: var(--text-primary); font-size: var(--fs-ui); font-weight: 650; }
+.wechatThemeDesc { margin: 0; color: var(--text-secondary); font-size: var(--fs-meta); line-height: 1.45; }
+.wechatStyleGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.wechatRangeField { display: grid; gap: 3px; min-width: 0; color: var(--text-secondary); font-size: var(--fs-meta); }
+.wechatRangeField > span { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
+.wechatRangeField b { flex: none; color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+.wechatRangeField input[type='range'] { width: 100%; padding: 0; margin: 0; accent-color: var(--accent); }
+.wechatMarkField {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
 }
-
-.wechatRangeField b {
-  color: var(--text-primary);
+.wechatMarkOptions {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  padding: 2px;
+  border: 1px solid var(--border-light);
+  border-radius: 7px;
+  background: var(--bg-sunken);
+}
+.wechatMarkOptions button {
+  min-width: 38px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
   font-weight: 600;
+  line-height: 1.6;
+  cursor: pointer;
 }
-
-.wechatRangeField input[type='range'] {
-  width: 100%;
-  accent-color: var(--accent);
+.wechatMarkOptions button:hover { color: var(--text-primary); }
+.wechatMarkOptions button[aria-pressed='true'] {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
 }
-
-/* No footer row here: the status line is the workspace's last element, so it
-   needs its own bottom padding. */
-.wechatPublishWorkspace .wechatPublishMsg {
-  flex: 0 0 auto;
-  padding: 10px 16px;
-  border-top: 1px solid var(--border-light);
-  background: var(--frame-surface);
+.wechatImageNote {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  color: var(--text-secondary);
+  background: var(--color-primary-bg);
+  border-radius: 8px;
+  font-size: var(--fs-meta);
+  line-height: 1.45;
 }
+.wechatImageNote svg { flex: none; color: var(--accent); }
+.wechatPublishMsg { flex: none; padding: 0 18px 5px; font-size: var(--fs-ui); }
+.wechatPublishMsg > * { margin: 0; overflow-wrap: anywhere; }
 
-@media (max-width: 1120px) {
-  .wechatPublishWorkspace .wechatPublishBody {
-    grid-template-columns: minmax(240px, 0.9fr) minmax(300px, 1fr) minmax(300px, 340px);
-  }
+.wechatSpin { animation: wechatSpin .8s linear infinite; }
+@keyframes wechatSpin { to { transform: rotate(360deg); } }
+
+@media (max-width: 990px) {
+  .wechatCompactNav { display: flex; flex: none; align-self: flex-start; margin: 10px 14px 0; }
+  .wechatCompactNav button { padding-inline: 12px; }
+  .wechatPublishBody { grid-template-columns: minmax(0, 1fr); padding: 9px 14px; }
+  .wechatPublishBody[data-compact-pane='source'] > :not([data-pane='source']),
+  .wechatPublishBody[data-compact-pane='preview'] > :not([data-pane='preview']),
+  .wechatPublishBody[data-compact-pane='settings'] > :not([data-pane='settings']) { display: none; }
+  .wechatPublishSettingsBody { width: 100%; max-width: 540px; margin-inline: auto; }
 }
-
-@media (max-width: 860px) {
-  .wechatPublishWorkspace .wechatPublishBody {
-    grid-template-columns: minmax(240px, 0.9fr) minmax(300px, 1fr);
-  }
-
-  .wechatPublishSettings {
-    grid-column: 1 / -1;
-    max-height: 40vh;
-    border-top: 1px solid var(--border-light);
-    border-left: 0;
-  }
-}
-
-@media (max-width: 640px) {
-  .wechatPublishWorkspace .wechatPublishBody {
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-  }
-
-  .wechatArticleSourcePane {
-    flex: 0 0 300px;
-    border-right: 0;
-    border-bottom: 1px solid var(--border-light);
-  }
-
-  .wechatPublishWorkspace .wechatPublishPreview {
-    flex: 0 0 520px;
-  }
-
-  .wechatPublishSettings {
-    flex: 0 0 auto;
-    max-height: none;
-  }
+@media (max-width: 480px) {
+  .wechatCompactNav { margin-inline: 8px; }
+  .wechatPublishBody { padding-inline: 8px; }
+  .wechatPreviewBar { padding-inline: 8px; }
+  .wechatPreviewHeading { display: none !important; }
+  .wechatPreviewCopy { padding-inline: 5px; }
+  .wechatPublishMsg { padding-inline: 8px; }
 }
 
 /* 「封面和摘要」卡片 —— 公众号后台同款所见即所得 */
@@ -1371,41 +1158,34 @@
   font-weight: 600;
   color: var(--text-secondary);
 }
-.wccModeSelect {
-  max-width: 190px;
-  height: 28px;
-  padding: 0 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
+.wccField { display: grid; gap: 5px; font-size: var(--fs-meta); }
+.wccField > span { display: flex; justify-content: space-between; align-items: center; color: var(--text-secondary); }
+.wccField small { color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.wccField input, .wccField textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border-light);
+  border-radius: 7px;
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: var(--fs-meta);
-  cursor: pointer;
+  line-height: 1.5;
 }
-.wccModeSelect:focus {
-  outline: none;
-  border-color: var(--accent);
+.wccField input:focus, .wccField textarea:focus { outline: 1px solid var(--accent); outline-offset: 0; }
+.wccField textarea { resize: vertical; min-height: 46px; }
+.wccTitleInput { font-weight: 650; }
+/* 账号里存过的作者：点一下即填，省得每次手打 */
+.wccAuthorChips { display: flex; flex-wrap: wrap; gap: 5px; }
+.wccAuthorChip {
+  padding: 2px 9px;
+  border-color: var(--border-light);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: var(--fs-micro);
 }
-
-.wccTitleInput {
-  width: 100%;
-  padding: 0 0 6px;
-  border: none;
-  outline: none;
-  background: none;
-  color: var(--text-primary);
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1.4;
-  font-family: inherit;
-}
-.wccTitleInput::placeholder {
-  color: var(--text-disabled, #48484a);
-  font-weight: 600;
-}
-.wccTitleInput:focus {
-  box-shadow: 0 1px 0 0 var(--accent);
-}
+.wccAuthorChip:hover { color: var(--accent); border-color: var(--color-primary-light); }
+.wccAuthorChip[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); background: var(--color-primary-bg); }
 
 /* 头条大图形态：2.35:1，标题压图 */
 .wccBanner {
@@ -1416,7 +1196,7 @@
   overflow: hidden;
   background: var(--bg-surface);
 }
-.wccBanner img {
+.wccBanner > img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -1425,84 +1205,11 @@
 .wccBanner.empty {
   border: 1px dashed var(--border-strong);
 }
-.wccBannerAdd {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 100%;
-  height: 100%;
-  border: none;
-  background: none;
-  color: var(--text-quaternary, #636366);
-  font-size: var(--fs-body);
-  cursor: pointer;
-}
-.wccBannerAdd:hover { color: var(--accent); }
-.wccBannerAdd small {
-  font-size: var(--fs-micro, 11px);
-  color: var(--text-disabled, #48484a);
-}
-.wccScrim {
-  position: absolute;
-  inset: 40% 0 0 0;
-  background: linear-gradient(to top, rgba(0,0,0,0.72), rgba(0,0,0,0));
-  pointer-events: none;
-}
-.wccBannerTitle {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 10px;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.4;
-  text-shadow: 0 1px 2px rgba(0,0,0,0.6);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  pointer-events: none;
-}
-.wccBadge {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(0,0,0,0.55);
-  color: #eaeaea;
-  font-size: var(--fs-micro, 11px);
-}
-.wccActions {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  display: flex;
-  gap: 6px;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-.wccBanner:hover .wccActions,
-.wccRowItem:hover .wccActions { opacity: 1; }
-@media (prefers-reduced-motion: reduce) {
-  .wccActions { transition: none; }
-}
-.wccActions button {
-  height: 24px;
-  padding: 0 9px;
-  border: none;
-  border-radius: 999px;
-  background: rgba(0,0,0,0.62);
-  color: #f2f2f2;
-  font-size: var(--fs-micro, 11px);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.wccActions button:hover { background: rgba(0,0,0,0.82); color: #fff; }
-.wccActions button.danger:hover { background: #d94b4b; }
+.wccFeedCard { overflow: hidden; border: 1px solid var(--border-light); border-radius: 10px; background: var(--bg-surface); }
+.wccFeedCard .wccBanner { border-radius: 0; }
+.wccFeedTitle { padding: 10px 11px 12px; font-weight: 600; font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
+.wccRowThumb { position: relative; overflow: hidden; }
+.wccRowThumb > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 /* 次条小图形态：标题旁 1:1 小方图 */
 .wccRowItem {
@@ -1513,8 +1220,7 @@
   padding-bottom: 2px;
   min-height: 76px;
 }
-.wccRowThumb,
-.wccRowThumbAdd {
+.wccRowThumb {
   width: 76px;
   height: 76px;
   flex-shrink: 0;
@@ -1524,15 +1230,6 @@
   background: var(--bg-surface);
   overflow: hidden;
 }
-.wccRowThumbAdd {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px dashed var(--border-strong);
-  color: var(--text-quaternary, #636366);
-  cursor: pointer;
-}
-.wccRowThumbAdd:hover { color: var(--accent); border-color: var(--accent); }
 .wccRowBody {
   flex: 1;
   min-width: 0;
@@ -1555,80 +1252,353 @@
   font-size: var(--fs-micro, 11px);
   color: var(--text-quaternary, #636366);
 }
-.wccRowItem .wccActions {
-  top: auto;
-  right: 0;
-  bottom: -18px;
-}
+
 
 .wccNote {
   font-size: var(--fs-micro, 11px);
   line-height: 1.5;
   color: var(--text-quaternary, #636366);
 }
-.wccSourceChips {
-  display: flex;
-  gap: 8px;
+.wccCoverActions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.wccCoverActions > button { justify-content: center; min-height: 33px; white-space: nowrap; }
+.wccCoverActions > button:first-child { border-color: var(--color-primary-light); color: var(--accent); background: var(--color-primary-bg); }
+.wccBanner.empty, .wccRowThumb.empty { display: grid; place-items: center; color: var(--text-tertiary); }
+
+/* 发表设置：先把「什么时候发」讲清楚，再把计划交给独立的计划面板 */
+.wpsCard {
+  display: grid;
+  gap: 11px;
+  padding: 13px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-elevated);
 }
-.wccSourceChips button {
-  flex: 1;
+.wpsHead {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 30px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-md);
+  gap: 6px;
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--fs-ui);
+  font-weight: 650;
+}
+.wpsHead svg { color: var(--accent); }
+.wpsModes { display: grid; gap: 6px; }
+.wpsMode {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 8px;
+  padding: 9px 10px;
+  text-align: start;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
   background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: var(--fs-meta);
-  cursor: pointer;
+  color: var(--text-primary);
 }
-.wccSourceChips button:hover {
+.wpsMode:hover:not(:disabled) { border-color: var(--color-primary-light); }
+.wpsMode[aria-checked='true'] {
   border-color: var(--accent);
-  color: var(--accent);
+  background: var(--color-primary-bg);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
+.wpsDot {
+  grid-row: span 2;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--bg-surface);
+}
+.wpsMode[aria-checked='true'] .wpsDot { border-color: var(--accent); box-shadow: inset 0 0 0 3.5px var(--accent); }
+.wpsMode b { display: flex; align-items: center; gap: 5px; font-size: var(--fs-meta); font-weight: 650; }
+.wpsMode b svg { flex: none; color: var(--text-secondary); }
+.wpsMode[aria-checked='true'] b svg { color: var(--accent); }
+.wpsMode small { color: var(--text-secondary); font-size: var(--fs-micro); line-height: 1.4; }
 
-/* 摘要与作者：就地编辑，无输入框边框 */
-.wccDigest {
-  position: relative;
-  display: block;
-  border-top: 1px solid var(--border-subtle);
-  padding-top: 8px;
-}
-.wccDigest textarea {
+.wpsTime { display: grid; gap: 8px; }
+.wpsTimeValue {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   width: 100%;
-  resize: none;
-  border: none;
-  outline: none;
-  background: none;
+  padding: 8px 10px;
+  text-align: start;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-surface);
+}
+.wpsTimeValue > svg:first-child { flex: none; color: var(--accent); }
+.wpsTimeValue > svg:last-child { flex: none; color: var(--text-tertiary); }
+.wpsTimeValue[aria-expanded='true'] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--color-primary-bg); }
+.wpsTimeText { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.wpsTimeText b {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--fs-ui);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wpsTimeText small { color: var(--text-secondary); font-size: var(--fs-micro); }
+.wpsPresets { display: flex; flex-wrap: wrap; gap: 5px; }
+.wpsPresets button {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border-color: var(--border-light);
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  font-size: var(--fs-micro);
+}
+.wpsPresets button:hover:not(:disabled) { color: var(--accent); border-color: var(--color-primary-light); }
+.wpsPresets button[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); background: var(--color-primary-bg); }
+.wpsHint { margin: 0; color: var(--text-tertiary); font-size: var(--fs-micro); line-height: 1.5; }
+
+.wpsPlans {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 9px;
+  text-align: start;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: var(--bg-surface);
   color: var(--text-primary);
   font-size: var(--fs-meta);
-  line-height: 1.55;
-  font-family: inherit;
 }
-.wccDigest textarea::placeholder { color: var(--text-disabled, #48484a); }
-.wccDigest textarea:focus { box-shadow: 0 1px 0 0 var(--accent); }
-.wccDigest > span {
-  position: absolute;
-  right: 0;
-  top: 8px;
-  font-size: var(--fs-micro, 11px);
-  color: var(--text-disabled, #48484a);
+.wpsPlans:hover { border-color: var(--color-primary-light); background: var(--color-primary-bg); }
+.wpsPlans > svg:first-child { flex: none; color: var(--accent); }
+.wpsPlans > span { flex: none; font-weight: 600; }
+.wpsPlans > em {
+  flex: 1;
+  color: var(--accent);
+  font-size: var(--fs-micro);
+  font-style: normal;
+  font-weight: 600;
+  text-align: end;
 }
-.wccAuthor {
-  border-top: 1px solid var(--border-subtle);
-  padding-top: 8px;
-  border-left: none;
-  border-right: none;
-  border-bottom: none;
-  outline: none;
-  background: none;
+.wpsPlans > small { flex: 1; color: var(--text-tertiary); font-size: var(--fs-micro); text-align: end; }
+.wpsPlansArrow { flex: none; margin-inline-start: auto; color: var(--text-tertiary); }
+.wpsPlans > em + .wpsPlansArrow, .wpsPlans > small + .wpsPlansArrow { margin-inline-start: 0; }
+
+/* 自定义时间面板：固定定位，避免被侧栏的滚动容器裁切 */
+.wpsCal {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  box-shadow: 0 16px 40px rgb(12 27 25 / 20%);
+}
+.wpsCalHead { display: flex; align-items: center; gap: 4px; }
+.wpsCalHead b { flex: 1; text-align: center; font-size: var(--fs-ui); font-weight: 650; }
+.wpsCalHead button, .pubIconBtn {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.wpsCalHead button:hover, .pubIconBtn:hover { background: var(--fill-subtle); color: var(--accent); }
+.wpsCalWeek { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; color: var(--text-tertiary); font-size: var(--fs-micro); text-align: center; }
+.wpsCalGrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.wpsCalDay {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   color: var(--text-primary);
   font-size: var(--fs-meta);
-  font-family: inherit;
+  font-variant-numeric: tabular-nums;
 }
-.wccAuthor::placeholder { color: var(--text-disabled, #48484a); }
+.wpsCalDay:hover:not(:disabled) { background: var(--fill-subtle); }
+.wpsCalDay[data-outside] { color: var(--text-quaternary); }
+.wpsCalDay[data-today] { box-shadow: inset 0 0 0 1px var(--color-primary-light); color: var(--accent); font-weight: 650; }
+.wpsCalDay[aria-pressed='true'] { background: var(--accent); color: #fff; font-weight: 650; }
+.wpsCalDay:disabled { color: var(--text-disabled); cursor: default; }
+.wpsCalClock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--fill-subtle);
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+}
+.wpsCalClock > span { flex: 1; }
+.wpsCalClock i { font-style: normal; color: var(--text-tertiary); }
+.wpsCalClock select {
+  padding: 3px 4px;
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.wpsCalFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wpsCalFoot > div { display: flex; gap: 6px; }
+.wpsCalFoot button { padding: 4px 10px; font-size: var(--fs-meta); }
+.wpsLink { border: 0; background: transparent; color: var(--text-secondary); }
+.wpsLink:hover { color: var(--accent); }
+.wpsCalHint { margin: 0; color: var(--text-danger); font-size: var(--fs-micro); }
+
+/* 发表计划：右侧抽屉式列表 */
+.pubDrawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(430px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-inline-start: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: -24px 0 64px rgb(12 27 25 / 20%);
+}
+.pubDrawer[open] { display: flex; flex-direction: column; animation: pubDrawerIn .18s ease-out; }
+.pubDrawer::backdrop { background: rgb(12 24 22 / 36%); }
+@keyframes pubDrawerIn { from { transform: translateX(18px); } }
+.pubDrawerHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border-light);
+}
+.pubDrawerHead h2 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: var(--fs-title); font-weight: 650; }
+.pubDrawerHead h2 svg { color: var(--accent); }
+.pubDrawerHead .pubIconBtn:first-of-type { margin-inline-start: auto; }
+.pubDrawerCount {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--color-primary-bg);
+  color: var(--accent);
+  font-size: var(--fs-micro);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.pubDrawerBody { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 20px; }
+.pubDrawerError {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--fill-subtle);
+  color: var(--text-danger);
+  font-size: var(--fs-meta);
+}
+.pubDrawerError span { flex: 1; }
+.pubGroup { margin-top: 14px; }
+.pubGroupTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  color: var(--text-tertiary);
+  font-size: var(--fs-micro);
+  font-weight: 650;
+  letter-spacing: .04em;
+}
+.pubList { display: grid; gap: 8px; }
+.pubRow {
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+.pubRow[data-state='queued'] { border-color: var(--color-primary-light); }
+.pubRow[data-state='failed'] { border-color: var(--border-light); }
+.pubRowTime {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 1px;
+  padding: 5px 0;
+  border-radius: 7px;
+  background: var(--bg-sunken);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.pubRowTime b { color: var(--text-primary); font-size: var(--fs-ui); font-weight: 650; }
+.pubRowTime span { font-size: var(--fs-micro); }
+.pubRowBody { display: grid; gap: 5px; min-width: 0; }
+.pubRowTop { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.pubRowWhen { color: var(--text-tertiary); font-size: var(--fs-micro); }
+.pubPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: var(--fs-micro);
+  font-weight: 650;
+}
+.pubPill[data-state='queued'] { color: var(--accent); background: var(--color-primary-bg); }
+.pubPill[data-state='submitting'], .pubPill[data-state='processing'], .pubPill[data-state='uncertain'] { color: #8a6100; background: #fdf1d8; }
+.pubPill[data-state='published'] { color: #14684e; background: #e3f4ec; }
+.pubPill[data-state='failed'] { color: var(--text-danger); background: #fdecea; }
+.pubPill[data-state='cancelled'] { color: var(--text-tertiary); background: var(--fill-subtle); }
+.pubRowTitle {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.pubRowMsg { margin: 0; color: var(--text-secondary); font-size: var(--fs-micro); line-height: 1.5; overflow-wrap: anywhere; }
+.pubRowActions { display: flex; justify-content: flex-end; gap: 6px; }
+.pubLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: var(--fs-micro);
+}
+.pubLink:hover:not(:disabled) { color: var(--text-danger); background: transparent; }
+.pubEmpty {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  padding: 56px 20px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.pubEmpty svg { color: var(--text-quaternary); }
+.pubEmpty b { color: var(--text-primary); font-size: var(--fs-ui); font-weight: 650; }
+.pubEmpty p { max-width: 260px; margin: 0; font-size: var(--fs-meta); line-height: 1.6; }
+:root[data-color-scheme="dark"] .pubPill[data-state='submitting'],
+:root[data-color-scheme="dark"] .pubPill[data-state='processing'],
+:root[data-color-scheme="dark"] .pubPill[data-state='uncertain'] { color: #e6c07a; background: rgba(230, 192, 122, .14); }
+:root[data-color-scheme="dark"] .pubPill[data-state='published'] { color: #8ad6ae; background: rgba(138, 214, 174, .14); }
+:root[data-color-scheme="dark"] .pubPill[data-state='failed'] { color: var(--text-danger); background: rgba(255, 147, 136, .12); }
 
 /* 留言开关：对齐微信后台发表页的轻量行式开关 */
 .wccSwitches {
@@ -1652,67 +1622,4 @@
 .wccSwitchRow.off {
   color: var(--text-disabled, #48484a);
   cursor: default;
-}
-
-/* 公众号素材库选择器 */
-.wechatMaterialBody {
-  overflow-y: auto;
-}
-.wechatMaterialEmpty,
-.wechatMaterialLoading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 160px;
-  color: var(--text-quaternary, #636366);
-  font-size: var(--fs-body);
-}
-.wechatMaterialGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
-}
-.wechatMaterialCard {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 0;
-  border: 1px solid var(--border-subtle, #2e2e38);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  cursor: pointer;
-  overflow: hidden;
-  text-align: left;
-}
-.wechatMaterialCard:hover {
-  border-color: var(--accent);
-}
-.wechatMaterialThumb {
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  background: var(--bg-sunken, #141418);
-  display: block;
-}
-.wechatMaterialName {
-  padding: 0 8px;
-  font-size: var(--fs-meta);
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.wechatMaterialDate {
-  padding: 0 8px 6px;
-  font-size: var(--fs-meta);
-  color: var(--text-quaternary, #636366);
-}
-.wechatMaterialFooter {
-  justify-content: space-between;
-  align-items: center;
-}
-.wechatMaterialCount {
-  font-size: var(--fs-meta);
-  color: var(--text-quaternary, #636366);
 }

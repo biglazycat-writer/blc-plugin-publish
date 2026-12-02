@@ -2,15 +2,15 @@
   font-family: system-ui, 'Microsoft YaHei', sans-serif;
   color: var(--text-primary);
   background: var(--bg-base);
-  --bg: #fff; --bg-base: #f5f6f8; --bg-surface: #fff; --bg-elevated: #f6f7f9;
-  --bg-sunken: #edf0f5; --frame-surface: #f6f7f9;
+  --bg: #fff; --bg-base: #f4f6f5; --bg-surface: #fff; --bg-elevated: #f8faf9;
+  --bg-sunken: #eff3f1; --frame-surface: #eaf0ed;
   --text: #202733; --text-primary: #202733; --text-muted: #687386;
   --text-secondary: #687386; --text-tertiary: #8490a0; --text-quaternary: #a6afbb;
   --text-disabled: #a6afbb; --text-danger: #ad3428;
   --border: #dfe3ea; --border-default: #dfe3ea; --border-light: #e8ebf0;
   --border-subtle: #dfe3ea; --border-minimal: #e8ebf0; --border-strong: #bbc5d3;
-  --accent: #3369b8; --accent-primary: #3369b8; --color-primary: #3369b8;
-  --color-primary-bg: #e8f0fc; --color-primary-light: #b1c6e5;
+  --accent: #1b7358; --accent-primary: #1b7358; --color-primary: #1b7358;
+  --color-primary-bg: #e8f3ee; --color-primary-light: #a6cbbd;
   --fill-subtle: #f7f8fa; --fill-light: #f0f3f8; --fill-moderate: #e8edf4; --fill-strong: #dbe4f1;
   --fs-body: 14px; --fs-title: 16px; --fs-ui: 13px; --fs-meta: 12px; --fs-micro: 11px;
   --radius-lg: 10px; --radius-md: 6px; --ease-enter: .16s ease; --ease-fast: .12s ease;
@@ -23,15 +23,14 @@
   --text-disabled: #697587; --text-danger: #ff9388;
   --border: #394353; --border-default: #394353; --border-light: #2c3441;
   --border-subtle: #303948; --border-minimal: #29313e; --border-strong: #687991;
-  --accent: #8ab4f8; --accent-primary: #8ab4f8; --color-primary: #8ab4f8;
-  --color-primary-bg: #273d5e; --color-primary-light: #496789;
+  --accent: #87d7b7; --accent-primary: #87d7b7; --color-primary: #87d7b7;
+  --color-primary-bg: #233d36; --color-primary-light: #4e7669;
   --fill-subtle: #232a35; --fill-light: #2b3442; --fill-moderate: #354153; --fill-strong: #475974;
 }
 :root[data-color-scheme="dark"] .settingsOk { color: #8ad6ae; background: rgba(138, 214, 174, 0.12); }
 :root[data-color-scheme="dark"] .settingsErr { background: rgba(255, 147, 136, 0.1); }
 :root[data-color-scheme="dark"] .settingsWarn { color: #e0b25a; background: rgba(224, 178, 90, 0.12); }
-:root[data-color-scheme="dark"] .publisherHeader small[role=status].dirty { color: #e0b25a; }
-:root[data-color-scheme="dark"] .publisherHeader nav [aria-current=page] { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
+:root[data-color-scheme="dark"] .publisherStatus .dirty { color: #e0b25a; }
 * { box-sizing: border-box; }
 body { margin: 0; }
 button, input, select, textarea { font: inherit; }
@@ -46,49 +45,109 @@ input, select, textarea {
 }
 .publisher { height: 100vh; display: flex; flex-direction: column; min-width: 0; }
 
-/* ===== 顶部工具条 ===== */
+/* Plugin chrome */
 .publisherHeader {
-  display: flex; align-items: center; gap: 18px; flex: 0 0 auto;
-  padding: 12px 20px; background: var(--bg-surface); border-bottom: 1px solid var(--border-default);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex: none;
+  min-height: 62px;
+  padding: 10px 22px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-light);
 }
-.publisherHeader > div { margin-right: auto; min-width: 0; }
-.publisherHeader .publisherBack { display: inline-flex; align-items: center; gap: 5px; flex: none; white-space: nowrap; font-size: 13px; }
-.publisherHeader strong { display: block; font-size: 15px; font-weight: 650; letter-spacing: .2px; }
-.publisherHeader small { font-size: 11px; color: var(--text-tertiary); }
-.publisherHeader > div small { display: block; margin-top: 2px; }
-.publisherHeader small[role=status] { flex: none; font-size: 12px; color: var(--text-tertiary); white-space: nowrap; }
-.publisherHeader small[role=status].dirty { color: #9a6a15; }
-.publisherHeader small[role=status].error { color: var(--text-danger); }
-/* 分段式页签：灰底轨道 + 浮起的活动页 */
-.publisherHeader nav {
-  display: flex; gap: 2px; flex: none; padding: 3px;
-  background: var(--bg-sunken); border-radius: 9px;
+.publisherIdentity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  white-space: nowrap;
 }
-.publisherHeader nav button {
-  padding: 5px 14px; border: none; border-radius: 6px; background: transparent;
-  color: var(--text-secondary); font-size: 13px; font-weight: 500; line-height: 1.4;
-  transition: background var(--ease-fast), color var(--ease-fast);
+.publisherMark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--accent);
+  background: var(--color-primary-bg);
 }
-.publisherHeader nav button:hover:not([aria-current=page]) { color: var(--text-primary); }
-.publisherHeader nav [aria-current=page] {
-  background: var(--bg-surface); color: var(--text-primary); font-weight: 600;
-  box-shadow: 0 1px 3px rgba(23, 33, 52, 0.16);
+.publisherIdentity h1 { flex: none; margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; }
+.publisherIdentity small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-left: 12px;
+  border-left: 1px solid var(--border-default);
+  color: var(--text-secondary);
+  font-size: 12px;
 }
-/* 排版主题选择器：自绘箭头的紧凑下拉框 */
-.themePicker {
-  display: inline-flex; align-items: center; gap: 8px; flex: none;
-  font-size: 13px; color: var(--text-secondary); white-space: nowrap;
+.publisherHeaderAction { flex: none; display: flex; align-items: center; gap: 6px; }
+.publisherHeaderAction:empty { display: none; }
+.publisherHeaderAction .wechatPublishPrimary { min-height: 37px; padding: 0 14px; border-radius: 8px; gap: 7px; }
+.publisherHeaderAction .wechatPublishPrimary:hover:not(:disabled) { background: #155e48; border-color: #155e48; }
+:root[data-color-scheme="dark"] .publisherHeaderAction .wechatPublishPrimary { color: #133729; }
+:root[data-color-scheme="dark"] .publisherHeaderAction .wechatPublishPrimary:hover:not(:disabled) { background: #a3e3c9; border-color: #a3e3c9; }
+
+.publisherUtility {
+  display: inline-flex;
+  flex: none;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-size: var(--fs-meta);
+  font-weight: 550;
 }
-.themePicker select {
-  appearance: none; -webkit-appearance: none;
-  height: 32px; padding: 0 30px 0 12px;
-  border: 1px solid var(--border-default); border-radius: 8px;
-  color: var(--text-primary); font-size: 13px; cursor: pointer;
-  background: var(--bg-surface) url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238490a0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center;
-  transition: border-color var(--ease-fast), box-shadow var(--ease-fast);
+.publisherUtility:hover:not(:disabled) { color: var(--accent); background: var(--color-primary-bg); }
+.publisherUtility:focus-visible, .publisherHeaderAction button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
-.themePicker select:hover { border-color: var(--border-strong); }
-.themePicker select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--color-primary-bg); }
+.publisherStatus {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 27px;
+  flex: none;
+  padding: 0 22px 5px;
+  color: var(--text-secondary);
+  margin-top: auto;
+}
+.publisherStatus small { font-size: var(--fs-micro); }
+.publisherStatus .dirty { color: #986411; }
+.publisherStatus .error { color: var(--text-danger); }
+.publisherAccountBar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+
+.themePicker { display: grid; gap: 6px; font-size: var(--fs-meta); color: var(--text-secondary); }
+.themePicker select { width: 100%; min-height: 34px; padding: 5px 10px; cursor: pointer; }
+.themePicker select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* 预览栏里的紧凑形态：图标 + 下拉，跟着工具栏高度走 */
+.themePickerCompact {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+.themePickerCompact > svg { flex: none; }
+.themePickerCompact select {
+  width: auto;
+  max-width: 132px;
+  min-height: 28px;
+  padding: 3px 6px;
+  border-color: var(--border-light);
+  background: var(--bg-surface);
+  font-size: var(--fs-meta);
+}
 .publisher > .wechatPublishWorkspace { flex: 1; min-height: 0; }
 
 /* ===== 账号设置页 ===== */
@@ -121,6 +180,35 @@ input, select, textarea {
   box-shadow: 0 0 0 3px var(--color-primary-bg);
 }
 .settingsPanel button { margin: 0; flex: none; }
+/* 发布作者名单：一行一个名字，单选决定默认作者 */
+.authorEmpty { margin-top: 12px; }
+.authorList { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.authorItem {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--border-light); border-radius: 9px;
+  background: var(--bg-surface);
+}
+.authorItem[data-default] { border-color: var(--color-primary-light); background: var(--color-primary-bg); }
+/* 选择器要压过 `.settingsPanel label` / `.settingsPanel input` 的通用样式 */
+.settingsPanel .authorPick { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; margin: 0; cursor: pointer; }
+.settingsPanel .authorPick input[type=radio] {
+  flex: none; width: 15px; height: 15px; margin: 0; padding: 0; min-height: 0;
+  accent-color: var(--accent); cursor: pointer;
+}
+.authorPick span { overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.authorItem em {
+  flex: none; padding: 1px 8px; border-radius: 999px;
+  background: var(--bg-surface); color: var(--accent);
+  font-size: 11px; font-style: normal; font-weight: 600;
+}
+.authorRemove {
+  flex: none; padding: 4px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-tertiary);
+}
+.authorRemove:hover { color: var(--text-danger); background: var(--bg-sunken); }
+.authorAdd { display: flex; gap: 8px; margin-top: 12px; }
+.authorAdd input { flex: 1; min-width: 0; }
 .settingsActions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .settingsOk, .settingsErr, .settingsWarn { margin-top: 14px; }
 .settingsOk {
@@ -147,12 +235,23 @@ input, select, textarea {
   background: var(--fill-subtle); border-radius: 8px;
 }
 .settingsSteps p { margin: 0; }
-.wechatPublishBody { height: 100%; min-height: 0; }
-@media (max-width: 1000px) {
-  .publisherHeader { flex-wrap: wrap; gap: 10px; }
-  .publisherHeader .themePicker { margin-left: auto; }
-}
 @media (max-width: 640px) {
+  .publisherHeader { min-height: 53px; padding: 8px 12px; gap: 7px; }
+  .publisherIdentity { gap: 7px; }
+  .publisherIdentity h1 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+  /* 顶部多了「返回原文章」，窄屏先让出标语和留白，别把发布按钮挤出屏幕。 */
+  .publisherIdentity small { display: none; }
+  .publisherBack { padding-inline: 6px; }
+  .publisherMark { width: 28px; height: 28px; border-radius: 7px; }
+  .publisherHeaderAction .wechatPublishPrimary { min-height: 32px; padding-inline: 8px; font-size: var(--fs-meta); }
+  .publisherStatus { padding-inline: 14px; }
   .accountSettings { padding: 16px; }
   .settingsPanel { padding: 18px; }
+}
+@media (max-width: 460px) {
+  /* 再窄就只留箭头，按钮文字由 aria-label 和 title 保留。 */
+  .publisherBackLabel { display: none; }
+}
+@media (max-width: 360px) {
+  .publisherMark { display: none; }
 }

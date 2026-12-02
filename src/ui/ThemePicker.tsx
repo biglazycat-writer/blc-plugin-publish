@@ -1,8 +1,14 @@
-import { useThemes } from './lib/editor-themes/theme-store';
-import { setThemeId, useThemeId } from './lib/theme';
+import { Palette } from 'lucide-react'
+import { WECHAT_THEMES } from './lib/wechat/wechat-themes'
+import { setThemeId, useWeChatTheme } from './lib/theme'
+
+/** 公众号主题切换：放在预览栏，改主题时立刻能看到正文变化。 */
 export default function ThemePicker() {
-  const themes = useThemes(), { themeId } = useThemeId();
-  return <label className="themePicker">排版主题 <select value={themeId} onChange={event => setThemeId(event.target.value)}>
-    {themes.map(theme => <option key={theme.id} value={theme.id}>{theme.name}</option>)}
-  </select></label>;
+  const theme = useWeChatTheme()
+  return <label className="themePicker themePickerCompact" title={theme.description}>
+    <Palette size={14} aria-hidden="true" />
+    <select aria-label="公众号主题" value={theme.id} onChange={event => setThemeId(event.target.value)}>
+      {WECHAT_THEMES.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+    </select>
+  </label>
 }

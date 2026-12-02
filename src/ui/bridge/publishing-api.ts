@@ -1,6 +1,6 @@
 import {connect} from 'blc-plugin-sdk/browser';
 import {waitForTask, type Json} from 'blc-plugin-sdk';
-import type {WeChatMPConfig,WeChatMPDraftInput,WeChatMPDraftResult,WeChatMPEgressIP,WeChatMPMaterialPage} from '../types/models';
+import type {WeChatMPConfig,WeChatMPDraftInput,WeChatMPDraftResult,WeChatMPEgressIP,WeChatMPMaterialPage,WeChatPublication} from '../types/models';
 export const sdk=await connect();
 export async function invoke<T=unknown>(command:string,args:Json={}):Promise<T>{
  const task=await sdk.commands.invoke(command,args);
@@ -16,5 +16,8 @@ export const publishingApi={
  detectWeChatMPEgressIP:()=>invoke<WeChatMPEgressIP>('connection.ip'),
  listWeChatMPMaterial:(offset:number,count:number)=>invoke<WeChatMPMaterialPage>('materials.list',{offset,count}),
  createWeChatMPDraft:async(value:WeChatMPDraftInput)=>invoke<WeChatMPDraftResult>('draft.create',{transferId:await transfer(value)}),
+ schedulePublication:async(value:WeChatMPDraftInput,at:string)=>invoke<WeChatPublication>('publication.schedule',{transferId:await transfer(value),at}),
+ listPublications:()=>invoke<WeChatPublication[]>('publication.list'),
+ cancelPublication:(id:string)=>invoke<WeChatPublication>('publication.cancel',{id}),
  readImageAsDataURL:readImage,
 };

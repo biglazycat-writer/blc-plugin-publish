@@ -2,20 +2,27 @@ import { definePlugin, readDocument, type Invocation } from 'blc-plugin-sdk';
 import { createHash, randomUUID } from 'node:crypto';
 import { WeChatClient, echoIP, type Draft } from './wechat.js';
 import { createPublishingStore } from './publishing-store.js';
+import { createPublicationSchedule, publicationTime } from './publication-schedule.js';
 
-type Account = { app_id?: string; proxy_url?: string; last_verified_at?: string };
+type Account = {
+  app_id?: string; proxy_url?: string; account_name?: string;
+  authors?: string[]; default_author?: string;
+  last_verified_at?: string;
+};
 type AccountInput = Account & { app_secret?: string; clearSecret?: boolean };
 
 export default definePlugin(async ctx => {
   let client: WeChatClient | undefined;
   const store = await createPublishingStore(ctx.dataDir);
+  const publications = await createPublicationSchedule(store);
   const account = () => store.load<Account>('account.json', {});
   const config = async () => {
     const value = await account();
     return {
       app_id: value.app_id ?? '', app_secret: '', proxy_url: value.proxy_url ?? '',
       secret_configured: !!await ctx.credentials.get('wechat-app-secret'),
-      account_name: '', default_author: '', last_verified_at: value.last_verified_at ?? '', last_error: '',
+      account_name: value.account_name ?? '', authors: value.authors ?? [], default_author: value.default_author ?? '',
+      last_verified_at: value.last_verified_at ?? '', last_error: '',
     };
   };
   const connection = async () => {
@@ -37,7 +44,15 @@ export default definePlugin(async ctx => {
     new WeChatClient(appID, '', proxy).close();
     if (args.clearSecret || old.app_id && old.app_id !== appID) await ctx.credentials.delete('wechat-app-secret');
     if (args.app_secret) await ctx.credentials.set('wechat-app-secret', String(args.app_secret).trim());
-    await store.save('account.json', { app_id: appID, proxy_url: proxy });
+    // 作者名单：去空、去重、单人最长 40 字、最多 20 个；默认作者必须落在名单里。
+    const authors = [...new Set((Array.isArray(args.authors) ? args.authors : [])
+      .map(name => String(name ?? '').trim().slice(0, 40)).filter(Boolean))].slice(0, 20);
+    const wanted = String(args.default_author ?? '').trim();
+    const defaultAuthor = authors.includes(wanted) ? wanted : authors[0] ?? '';
+    await store.save('account.json', {
+      app_id: appID, proxy_url: proxy, account_name: String(args.account_name ?? '').trim().slice(0, 60),
+      authors, default_author: defaultAuthor,
+    });
     client?.close(); client = undefined;
     return config();
   });
@@ -57,6 +72,25 @@ export default definePlugin(async ctx => {
     (await connection()).materials(args.offset ?? 0, args.count ?? 20, signal(inv)));
   ctx.commands.register('draft.create', async (args: { transferId: string }, inv) =>
     (await connection()).draft(store.consume(args.transferId) as Draft, signal(inv), (n, message) => inv.progress(n, message)));
+  ctx.commands.register('publication.schedule', async (args: { transferId: string; at: string }, inv) => {
+    const at = publicationTime(args.at);
+    const payload = store.consume(args.transferId) as Draft;
+    const destination = await connection();
+    const draft = await destination.draft(payload, signal(inv), (n, message) => inv.progress(n, message));
+    if (draft.failed_images) throw Error(`草稿 ${draft.media_id} 已创建。部分正文图片上传失败，请补图后再安排发表。`);
+    try {
+      return await publications.add({ appID: destination.appID, title: payload.title.trim(), draftID: draft.media_id, at });
+    } catch {
+      throw Error(`草稿 ${draft.media_id} 已创建。定时计划保存失败，请到公众号后台安排发表。`);
+    }
+  });
+  ctx.commands.register('publication.list', async () => publications.list((await account()).app_id ?? ''));
+  ctx.commands.register('publication.cancel', async (args: { id: string }) =>
+    publications.cancel(args.id, (await account()).app_id ?? ''));
+  ctx.commands.register('publication.tick', async (_, inv) => {
+    if (inv.source !== 'schedule') throw Error('发表计划由大懒猫写作的定时任务执行');
+    await publications.tick(await connection(), signal(inv));
+  });
 
   ctx.commands.register('article.save', async (args: { draftKey?: string; transferId: string }) => {
     await store.save(store.articleFile(args.draftKey), store.consume(args.transferId));
@@ -94,6 +128,6 @@ export default definePlugin(async ctx => {
     }
     return ctx.views.open('publish', { context: inv, state: { draftKey } });
   });
-  ctx.commands.register('debug.status', async () => ({ pluginId: ctx.pluginId, apiVersion: ctx.apiVersion, accountConfigured: !!(await config()).secret_configured, commands: 11, publicPublishing: false }));
+  ctx.commands.register('debug.status', async () => ({ pluginId: ctx.pluginId, apiVersion: ctx.apiVersion, accountConfigured: !!(await config()).secret_configured, commands: 15, publicPublishing: true }));
   return () => { client?.close(); store.clear(); };
 });

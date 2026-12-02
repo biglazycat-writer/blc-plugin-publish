@@ -1,4 +1,5 @@
-import React, { act, type ReactElement } from 'react';
+import React, { act, type ReactElement, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,16 +16,22 @@ vi.mock('./bridge/publishing-api', () => ({
   sdk: { ui: { openDocument: mocks.openDocument }, appearance: mocks.appearance, ready: mocks.ready, context: async () => mocks.view, setState: mocks.setState, onSave: (handler: () => Promise<void>) => { mocks.save = handler; return () => { mocks.save = undefined; }; } },
 }));
 vi.mock('./lib/content-model', () => ({ docToMarkdown: (text: string) => text, storedDocFromRaw: (text: string) => text }));
-vi.mock('./lib/editor-themes/theme-store', () => ({ useThemes: () => [] }));
-vi.mock('./lib/theme', () => ({ setThemeId: vi.fn(), useThemeId: () => ({ themeId: 'default' }) }));
 vi.mock('./features/writing/modals/WeChatPublishModal', () => ({
-  WeChatPublishModal: function PublishForm(props: { draft: { articleText: string; publishTitle: string }; onDraftChange: (value: { articleText: string; publishTitle: string }) => void }) {
+  WeChatPublishModal: function PublishForm(props: {
+    draft: { articleText: string; publishTitle: string };
+    onDraftChange: (value: { articleText: string; publishTitle: string }) => void;
+    publishActionTarget: HTMLElement | null;
+    headerAction?: ReactNode;
+    settingsAction?: ReactNode;
+  }) {
     const [draft, setDraft] = React.useState(props.draft);
     React.useEffect(() => setDraft(props.draft), [props.draft]);
-    return <textarea aria-label="test article" value={draft.articleText} onChange={event => {
+    return <>{props.settingsAction}
+      {props.publishActionTarget && createPortal(<>{props.headerAction}<button type="button">发布到微信公众号</button></>, props.publishActionTarget)}
+      <textarea aria-label="test article" value={draft.articleText} onChange={event => {
       const next = { ...draft, articleText: event.target.value };
       setDraft(next); props.onDraftChange(next);
-    }} />;
+    }} /></>;
   },
 }));
 vi.mock('./features/settings/WeChatMPPanel', () => ({
@@ -129,7 +136,7 @@ describe('publishing view persistence', () => {
   it('restores the saved section and draft key across reload, then persists navigation', async () => {
     mocks.view = { instanceId: 'reloaded-view', state: { draftKey: 'saved-draft', page: 'settings' } };
     await mount();
-    expect(element.querySelector('nav [aria-current=page]')?.textContent).toBe('账号设置');
+    expect(element.querySelector('.accountSettings .publisherAccountBar')?.textContent).toContain('文章发布');
     expect(mocks.readArticle).not.toHaveBeenCalled();
     await button('文章发布');
     expect(mocks.readArticle).toHaveBeenCalledWith('saved-draft');
@@ -159,7 +166,7 @@ describe('publishing view persistence', () => {
     expect(mocks.setState).toHaveBeenLastCalledWith({ draftKey: 'view-one', page: 'settings' }, true);
     await act(async () => { await mocks.save!(); });
     expect(mocks.setState).toHaveBeenLastCalledWith({ draftKey: 'view-one', page: 'settings' }, false);
-    expect(element.querySelector('nav [aria-current=page]')?.textContent).toBe('账号设置');
+    expect(element.querySelector('.accountSettings')).toBeTruthy();
   });
 
   it('coalesces edits during an in-flight save and finishes with the latest draft', async () => {
@@ -190,12 +197,14 @@ describe('plugin-owned return to the original article', () => {
     expect(mocks.openDocument).not.toHaveBeenCalled();
   });
 
-  it('renders its own header button and saves the draft before calling host navigation', async () => {
+  it('keeps a single publish action in the header and saves before returning to the article', async () => {
     mocks.view.context = origin; await mount(); await edit('edited publishing draft');
+    expect(element.querySelector('.publisherIdentity')?.textContent).toBe('微信公众号发布大懒猫写作插件');
+    expect([...element.querySelectorAll('.publisherHeader button')].map(node => node.textContent)).toEqual(['返回原文章', '发布到微信公众号']);
     let finish!: () => void;
     mocks.invoke.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
     await button('返回原文章');
-    const back = element.querySelector<HTMLButtonElement>('.publisherHeader .publisherBack')!;
+    const back = element.querySelector<HTMLButtonElement>('.publisherBack')!;
     expect(back.disabled).toBe(true); expect(back.textContent).toContain('正在返回');
     expect(mocks.openDocument).not.toHaveBeenCalled();
     await act(async () => finish());
@@ -221,7 +230,7 @@ describe('plugin-owned return to the original article', () => {
     await button('返回原文章');
     expect(mocks.openDocument).not.toHaveBeenCalled();
     expect(element.textContent).toContain('无法返回原文章：credential unavailable');
-    expect(element.querySelector('nav [aria-current=page]')?.textContent).toBe('账号设置');
+    expect(element.querySelector('.accountSettings')).toBeTruthy();
     await button('返回原文章');
     expect(mocks.openDocument).toHaveBeenCalledWith(origin);
     expect(mocks.accountSave).toHaveBeenCalledTimes(2);

@@ -1,5 +1,6 @@
 import { EXPORT_THEME_SCOPE } from './scope'
 import type { EditorTheme } from './types'
+import type { WeChatSectionMark } from '../wechat/wechat-themes'
 
 /**
  * 发布面板的 CSS 微调。
@@ -15,6 +16,8 @@ export type WeChatStyleOverrides = {
   contentPadding?: number
   headingScale?: number
   accentColor?: string
+  /** 一级标题的章节记号，覆盖主题默认值。 */
+  sectionMark?: WeChatSectionMark
 }
 
 export const DEFAULT_STYLE_OVERRIDES = {

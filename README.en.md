@@ -2,16 +2,16 @@
 
 [简体中文](README.md) | **English**
 
-A BigLazyCat Writer plugin that formats Markdown into WeChat-compatible articles and delivers them to the Official Account draft box through the official WeChat API. Final publication is always confirmed manually in the WeChat console — the plugin never broadcasts or publishes publicly.
+A BigLazyCat Writer plugin for formatting Markdown, designing covers, and sending articles to WeChat as drafts or scheduled publications.
 
 Requires BigLazyCat Writer **0.4.5 or newer** (plugin API 1, revision 3). The account must be WeChat-verified, with the egress IP on the allowlist.
 
 ## Highlights
 
-- **Layout themes**: 10 bundled themes (Chinese classic, dark tech, frosted glass, GitHub Markdown, LaTeX academic, green-bean eye care, lotus, ticket stub, breeze magazine, newspaper press) with code highlighting, KaTeX formulas, Mermaid diagrams, captions and a table of contents;
-- **WeChat-compliant export**: body HTML that satisfies WeChat's constraints, with inlined styles and conforming indentation;
-- **Image handling**: automatic compression and upload of body images, permanent cover assets with 2.35:1 / 1:1 cropping, and a library picker;
-- **Official API publishing**: large articles transferred in segments (SHA-256 verified, 32 MiB cap), drafts created through the official `draft/add`;
+- **Official Account themes** come in three clearly different styles (plain, numbered green sections, warm ink with slash markers), with two levels of body headings.
+- **Markdown quick formatting** sits above the source pane: bold, italic, heading, lists, code, links, undo and redo.
+- **Cover workspace** lets you choose an image and frame its landscape and square crops.
+- **Publication plan** submits drafts on a local schedule, tracks WeChat's status and lets you cancel pending plans.
 - **Local publishing draft**: edits auto-save to plugin-private data without touching the source article; failed saves offer a retry;
 - **Back to the article**: saves the draft first, then jumps back; the button only shows when the source context is complete.
 
@@ -20,8 +20,8 @@ Requires BigLazyCat Writer **0.4.5 or newer** (plugin API 1, revision 3). The ac
 1. Install and enable the plugin in the plugin center;
 2. Open the account settings, enter AppID / AppSecret and an optional proxy;
 3. Run "Check WeChat IP allowlist" and add the reported egress IP to the allowlist in the WeChat console;
-4. Run "发布当前文章" (Publish current article) from the editor, pick a theme and cover, preview and create the draft;
-5. Review the draft in the WeChat console and publish manually.
+4. Open 「发布当前文章」 (Publish current article) from the editor. Format the Markdown from the toolbar above the source and crop the cover before checking the preview.
+5. Choose Drafts or Scheduled publication. Review scheduled work under 「发表计划」 (Publication plan).
 
 ## Development
 
@@ -33,7 +33,7 @@ npm test           # backend integration tests (local mock WeChat server) + UI u
 ```
 
 - The project is independent of desktop sources: formatting code, themes and tests live in this repository; the command list is the `biglazycat` field in `package.json`;
-- Only `draft.create` has an external effect (it creates a draft); all other commands are internal;
+- The draft and schedule commands create WeChat drafts. The host invokes `publication.tick` to submit due drafts.
 - Releases: bump the version, add a CHANGELOG section, push a `v*` tag — GitHub Actions builds, tests and publishes the Release (`.tgz` plus SHA-256).
 
 Architecture at a glance:
@@ -55,7 +55,7 @@ Official WeChat API (api.weixin.qq.com, optional HTTP(S) proxy)
 
 ## Known limitations
 
-- Drafts only — no broadcasting or scheduled publication;
+- Scheduling requires WeChat publishing permission. Due plans are picked up when the app runs again, and WeChat controls the time the article goes live.
 - Cover and body image uploads follow WeChat's size, format and rate limits;
 - View copy currently defaults to Chinese (English resources are included); build targets are ES2022 / Chromium 109 / Safari 16.4, tested on Windows amd64.
 

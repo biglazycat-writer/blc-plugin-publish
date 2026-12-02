@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
-import { Check, Globe, Save, TestTube2, Network } from 'lucide-react'
+import { Check, Globe, Plus, Save, TestTube2, Network, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { publishingApi, sdk } from '../../bridge/publishing-api'
 import type { WeChatMPConfig, WeChatMPEgressIP } from '../../types/models'
@@ -17,6 +17,10 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
   const [appID, setAppID] = useState('')
   const [appSecret, setAppSecret] = useState('')
   const [proxy,setProxy] = useState('')
+  const [accountName, setAccountName] = useState('')
+  const [authors, setAuthors] = useState<string[]>([])
+  const [defaultAuthor, setDefaultAuthor] = useState('')
+  const [authorDraft, setAuthorDraft] = useState('')
   const [loading, setLoading] = useState(true)
   const [testing, setTesting] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -24,7 +28,10 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
   const [egressIP, setEgressIP] = useState<WeChatMPEgressIP | null>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const dirty = !!config && (appID.trim() !== config.app_id || !!appSecret.trim() || proxy.trim() !== (config.proxy_url || ''))
+  const dirty = !!config && (appID.trim() !== config.app_id || !!appSecret.trim() || proxy.trim() !== (config.proxy_url || '')
+    || accountName.trim() !== (config.account_name || '')
+    || authors.join('\n') !== (config.authors ?? []).join('\n')
+    || defaultAuthor !== (config.default_author || ''))
   // 连接类操作依赖已保存的 AppSecret；按钮常驻显示（配置说明第 3 步指向它），未就绪时置灰并提示。
   const secretReady = !!config?.secret_configured
 
@@ -38,7 +45,8 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
       .then((cfg) => {
         if (active) {
           setConfig(cfg)
-          setAppID(cfg.app_id || ''); setProxy(cfg.proxy_url || '')
+          setAppID(cfg.app_id || ''); setProxy(cfg.proxy_url || ''); setAccountName(cfg.account_name || '')
+          setAuthors(cfg.authors ?? []); setDefaultAuthor(cfg.default_author || '')
         }
       })
       .catch((e) => {
@@ -65,8 +73,9 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
           app_secret: appSecret.trim(),
           proxy_url: proxy.trim(),
           secret_configured: false,
-          account_name: '',
-          default_author: '',
+          account_name: accountName.trim(),
+          authors,
+          default_author: defaultAuthor,
           last_verified_at: '',
           last_error: '',
         },
@@ -122,6 +131,19 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
     } finally {
       setDetectingIP(false)
     }
+  }
+
+  function addAuthor() {
+    const name = authorDraft.trim().slice(0, 40)
+    if (!name) return
+    setAuthors(current => current.includes(name) ? current : [...current, name])
+    setDefaultAuthor(current => current || name)
+    setAuthorDraft('')
+  }
+
+  function removeAuthor(name: string) {
+    setAuthors(current => current.filter(item => item !== name))
+    setDefaultAuthor(current => current === name ? '' : current)
   }
 
   function openWeChatConsole() {
@@ -184,6 +206,11 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
           <input value={proxy} disabled={saving} onChange={e=>setProxy(e.target.value)} placeholder="http://127.0.0.1:7890" />
         </label>
 
+        <label className="lbField">
+          <span className="lbFieldLabel">{t('wechatPublish.accountName', { ns: 'writing' })}</span>
+          <input value={accountName} disabled={saving} maxLength={60} onChange={event => setAccountName(event.target.value)} />
+        </label>
+
         <div className="settingsActions">
           <button
             type="button"
@@ -234,6 +261,41 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
 
         {message && <div className="settingsOk" role="status">{message}</div>}
         {error && <div className="settingsErr" role="alert">{error}</div>}
+      </section>
+
+      <section className="settingsPanel">
+        <div className="settingsSectionHead">
+          <div>
+            <h3>{t('wechatmp.authors.title')}</h3>
+            <p>{t('wechatmp.authors.subtitle')}</p>
+          </div>
+        </div>
+
+        {authors.length === 0
+          ? <p className="settingsHint authorEmpty">{t('wechatmp.authors.empty')}</p>
+          : <ul className="authorList">
+              {authors.map(name => <li className="authorItem" key={name} data-default={defaultAuthor === name || undefined}>
+                <label className="authorPick">
+                  <input type="radio" name="default-author" checked={defaultAuthor === name}
+                    onChange={() => setDefaultAuthor(name)} />
+                  <span>{name}</span>
+                </label>
+                {defaultAuthor === name && <em>{t('wechatmp.authors.default')}</em>}
+                <button type="button" className="authorRemove" aria-label={t('wechatmp.authors.remove', { name })}
+                  onClick={() => removeAuthor(name)}><X size={14} /></button>
+              </li>)}
+            </ul>}
+
+        <div className="authorAdd">
+          <input value={authorDraft} maxLength={40} placeholder={t('wechatmp.authors.placeholder')}
+            aria-label={t('wechatmp.authors.placeholder')} disabled={saving}
+            onChange={event => setAuthorDraft(event.target.value)}
+            onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addAuthor() } }} />
+          <button type="button" className="lbBtn" disabled={!authorDraft.trim() || saving} onClick={addAuthor}>
+            <Plus size={14} />{t('wechatmp.authors.add')}
+          </button>
+        </div>
+        <p className="settingsHint">{t('wechatmp.authors.hint')}</p>
       </section>
 
       <section className="settingsPanel">

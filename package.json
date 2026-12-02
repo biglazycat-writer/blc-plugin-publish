@@ -82,6 +82,34 @@
           "aiCallable": false,
           "externalEffect": false,
           "visibility": "internal"
+        },
+        {
+          "id": "publication.schedule",
+          "title": "安排定时发表",
+          "aiCallable": false,
+          "externalEffect": true,
+          "visibility": "internal"
+        },
+        {
+          "id": "publication.list",
+          "title": "查看发表计划",
+          "aiCallable": false,
+          "externalEffect": false,
+          "visibility": "internal"
+        },
+        {
+          "id": "publication.cancel",
+          "title": "取消发表计划",
+          "aiCallable": false,
+          "externalEffect": false,
+          "visibility": "internal"
+        },
+        {
+          "id": "publication.tick",
+          "title": "处理到期发表计划",
+          "aiCallable": false,
+          "externalEffect": true,
+          "visibility": "internal"
         }
       ],
       "views": [
@@ -118,6 +146,14 @@
             "editor",
             "toolbar"
           ]
+        }
+      ],
+      "schedules": [
+        {
+          "id": "scheduled-publications",
+          "command": "publication.tick",
+          "intervalSeconds": 30,
+          "catchUp": "once"
         }
       ]
     },

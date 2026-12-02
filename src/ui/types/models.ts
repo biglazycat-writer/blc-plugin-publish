@@ -1,9 +1,14 @@
+import type { CoverCrop, CoverRotation } from '../../cover-crop'
+
 export interface WeChatMPConfig {
   app_id: string
   proxy_url?: string
   app_secret: string
   secret_configured: boolean
   account_name: string
+  /** 账号里配置好的发布作者，发布时可直接选。 */
+  authors: string[]
+  /** 新建草稿时默认填入的作者，必须是 authors 里的一项。 */
   default_author: string
   last_verified_at: string
   last_error: string
@@ -54,14 +59,8 @@ export interface WeChatMPDraftInput {
   thumb_media_id: string
   /** Cover as a data URL or http URL, uploaded to the permanent library when thumb_media_id is empty. */
   thumb_data_url: string
-  /**
-   * CDN address of a material-library cover. The backend needs only its pixel
-   * dimensions (crop coordinates are normalized fractions), so it travels
-   * alongside thumb_media_id and no bytes move.
-   */
-  thumb_url: string
-  /** Crop ratios to preset for the cover, e.g. ["2.35_1","1_1"]; empty leaves framing to WeChat. */
-  cover_crop_ratios: string[]
+  cover_rotation?: CoverRotation
+  cover_crops: CoverCrop[]
   need_open_comment: boolean
   only_fans_can_comment: boolean
   /** Body images uploaded and rewired before the draft is created. */
@@ -76,3 +75,13 @@ export interface WeChatMPDraftResult {
   message: string
 }
 
+export interface WeChatPublication {
+  id: string
+  title: string
+  draftID: string
+  at: string
+  state: 'queued' | 'submitting' | 'processing' | 'published' | 'failed' | 'uncertain' | 'cancelled'
+  publishID?: string
+  articleID?: string
+  message?: string
+}

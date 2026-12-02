@@ -1,24 +1,47 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createServer,request as httpRequest} from 'node:http';import {connect} from 'node:net';import {mkdtemp,readFile,rm} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';
-import sharp from 'sharp';import {WeChatClient,centeredCrop,prepareImage,echoIP} from '../dist/wechat.js';import plugin from '../dist/main.js';
+import sharp from 'sharp';import {WeChatClient,prepareImage,echoIP} from '../dist/wechat.js';import {fitCoverCrop} from '../dist/cover-crop.js';import plugin from '../dist/main.js';
 const signal=()=>AbortSignal.timeout(10000);
 test('official API flow caches token, separates body/cover endpoints and preserves HTML',async t=>{
- let tokens=0,article,uploads=[];const secret='fixture-secret';
+ let tokens=0,article,materialReads=0,uploads=[],coverSizes=[];const secret='fixture-secret';
  const png=await sharp({create:{width:400,height:200,channels:3,background:'#abcdef'}}).png().toBuffer();const dataURL='data:image/png;base64,'+png.toString('base64');
- const server=createServer(async(req,res)=>{let body='';for await(const chunk of req)body+=chunk;const url=new URL(req.url,'http://localhost');res.setHeader('Content-Type','application/json');
+ const server=createServer(async(req,res)=>{const chunks=[];for await(const chunk of req)chunks.push(chunk);const bytes=Buffer.concat(chunks),body=bytes.toString();const url=new URL(req.url,'http://localhost');res.setHeader('Content-Type','application/json');
   if(url.pathname==='/cgi-bin/token'){tokens++;assert.equal(url.searchParams.get('secret'),secret);res.end(JSON.stringify({access_token:'test-token',expires_in:7200}));return}
   assert.equal(url.searchParams.get('access_token'),'test-token');
   if(url.pathname==='/cgi-bin/media/uploadimg'){uploads.push('body');assert.match(body,/filename="image.png"/);res.end(JSON.stringify({url:'https://mmbiz.qpic.cn/body.png'}));return}
-  if(url.pathname==='/cgi-bin/material/add_material'){uploads.push('cover');assert.equal(url.searchParams.get('type'),'image');res.end(JSON.stringify({media_id:'cover-1',url:'https://mmbiz.qpic.cn/cover.png'}));return}
+  if(url.pathname==='/cgi-bin/material/add_material'){
+   uploads.push('cover');assert.equal(url.searchParams.get('type'),'image');
+   const form=await new Response(bytes,{headers:{'Content-Type':req.headers['content-type']}}).formData();
+   const {width,height}=await sharp(Buffer.from(await form.get('media').arrayBuffer())).metadata();
+   coverSizes.push([width,height]);res.end(JSON.stringify({media_id:'cover-'+coverSizes.length,url:'https://mmbiz.qpic.cn/cover.png'}));return
+  }
+  if(url.pathname==='/cgi-bin/material/get_material'){materialReads++;assert.equal(JSON.parse(body).media_id,'cover-1');res.setHeader('Content-Type','image/png');res.end(png);return}
   if(url.pathname==='/cgi-bin/material/batchget_material'){assert.equal(JSON.parse(body).count,20);res.end(JSON.stringify({item:[{media_id:'cover-1'}],total_count:1,item_count:1}));return}
-  if(url.pathname==='/cgi-bin/draft/add'){article=JSON.parse(body).articles[0];res.end(JSON.stringify({media_id:'draft-1'}));return}res.writeHead(404).end();
+  if(url.pathname==='/cgi-bin/draft/add'){article=JSON.parse(body).articles[0];res.end(JSON.stringify({media_id:'draft-1'}));return}
+  if(url.pathname==='/cgi-bin/freepublish/submit'){assert.deepEqual(JSON.parse(body),{media_id:'draft-1'});res.end(JSON.stringify({publish_id:'100000001'}));return}
+  if(url.pathname==='/cgi-bin/freepublish/get'){assert.deepEqual(JSON.parse(body),{publish_id:'100000001'});res.end(JSON.stringify({publish_status:0,article_id:'article-1'}));return}
+  res.writeHead(404).end();
  });await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>server.close());
  const client=new WeChatClient('wx-fixture',secret,'',`http://127.0.0.1:${server.address().port}`);t.after(()=>client.close());
- const result=await client.draft({title:'中文文章',content:'<p>正文 &amp; 图片</p><img src="original">',digest:'中'.repeat(130),thumb_data_url:dataURL,cover_crop_ratios:['2.35_1','1_1'],need_open_comment:true,images:[{placeholder:'original',data_url:dataURL}]},signal());
+ const coverCrops=[fitCoverCrop('2.35_1',400,200,{x:.72,y:.29,zoom:2}),fitCoverCrop('1_1',400,200,{x:.62,y:.55,zoom:1})];
+ const result=await client.draft({title:'中文文章',content:'<p>正文 &amp; 图片</p><img src="original">',digest:'中'.repeat(130),thumb_data_url:dataURL,cover_crops:coverCrops,need_open_comment:true,images:[{placeholder:'original',data_url:dataURL}]},signal());
  assert.equal(tokens,1);assert.deepEqual(uploads,['body','cover']);assert.equal(result.media_id,'draft-1');assert.match(article.content,/<p>正文 &amp; 图片<\/p>/);assert.match(article.content,/https:\/\/mmbiz/);assert.equal([...article.digest].length,120);assert.equal(article.cover_info.crop_percent_list.length,2);assert.equal(article.need_open_comment,1);
  assert.equal((await client.materials(0,200,signal())).total_count,1);assert.equal(tokens,1);
+ assert.deepEqual(article.cover_info.crop_percent_list,coverCrops.map(({ratio,...bounds})=>({ratio,...Object.fromEntries(Object.entries(bounds).map(([name,n])=>[name,String(Number(n.toFixed(6)))]))})));
+ await client.draft({title:'复用素材',content:'<p>正文</p>',thumb_media_id:'cover-1',cover_crops:coverCrops},signal());
+ assert.deepEqual(uploads,['body','cover']);assert.equal(article.cover_info.crop_percent_list[1].x1,'0.37');
+ const rotatedCrops=[fitCoverCrop('1_1',200,400,{x:.5,y:.6,zoom:2})];
+ const rotatedDraft={title:'修改封面',content:'<p>正文</p>',cover_rotation:90,cover_crops:rotatedCrops};
+ await client.draft({...rotatedDraft,thumb_media_id:'cover-1'},signal());
+ assert.equal(materialReads,1);assert.equal(article.thumb_media_id,'cover-2');
+ assert.equal(article.cover_info.crop_percent_list[0].y1,'0.475');
+ await client.draft({...rotatedDraft,thumb_data_url:dataURL},signal());
+ assert.deepEqual(coverSizes,[[400,200],[200,400],[200,400]]);
+ assert.equal(materialReads,1);assert.equal(article.thumb_media_id,'cover-3');
+ const publishID=await client.submitPublication('draft-1',signal());
+ assert.deepEqual(await client.publicationStatus(publishID,signal()),{state:'published',articleID:'article-1'});
 });
-test('cover crop bounds and image re-encoding',async()=>{assert.deepEqual(centeredCrop('1_1',400,200),{ratio:'1_1',x1:'.25'.replace(/^\./,'0.'),y1:'0',x2:'0.75',y2:'1'});assert.throws(()=>centeredCrop('other',1,1));const webp=await sharp({create:{width:200,height:100,channels:3,background:'#ffffff'}}).webp().toBuffer();const result=await prepareImage('data:image/webp;base64,'+webp.toString('base64'),1<<20);assert.equal(result.mime,'image/jpeg');assert.ok(result.data.length<1<<20)});
+test('cover crop bounds and image re-encoding',async()=>{assert.deepEqual(fitCoverCrop('1_1',400,200),{ratio:'1_1',x1:.25,y1:0,x2:.75,y2:1});assert.deepEqual(fitCoverCrop('1_1',400,200,{x:1,y:0,zoom:2}),{ratio:'1_1',x1:.75,y1:0,x2:1,y2:.5});assert.throws(()=>fitCoverCrop('other',1,1));const webp=await sharp({create:{width:200,height:100,channels:3,background:'#ffffff'}}).webp().toBuffer();const result=await prepareImage('data:image/webp;base64,'+webp.toString('base64'),1<<20);assert.equal(result.mime,'image/jpeg');assert.ok(result.data.length<1<<20)});
 test('egress IP fallback reads the first usable echo endpoint and honours the proxy flag',async t=>{
  const good=createServer((req,res)=>{res.end('当前 IP：203.0.113.7 来自于：中国')});await new Promise(resolve=>good.listen(0,'127.0.0.1',resolve));t.after(()=>good.close());
  const noise=createServer((req,res)=>{res.end('not an ip response')});await new Promise(resolve=>noise.listen(0,'127.0.0.1',resolve));t.after(()=>noise.close());
@@ -32,13 +55,13 @@ test('egress IP fallback reads the first usable echo endpoint and honours the pr
  await assert.rejects(echoIP('',signal(),['http://127.0.0.1:1']),/未能获取出口 IP/);
  await assert.rejects(echoIP('socks5://127.0.0.1:1',signal(),endpoints),/代理仅支持/);
 });
-test('invalid draft fails before any network request',async()=>{const client=new WeChatClient('x','y');await assert.rejects(client.draft({title:'',content:'x'},signal()),/标题/);await assert.rejects(client.draft({title:'x',content:'x'},signal()),/封面/);client.close()});
+test('invalid draft fails before any network request',async()=>{const client=new WeChatClient('x','y');await assert.rejects(client.draft({title:'',content:'x'},signal()),/标题/);await assert.rejects(client.draft({title:'x',content:'x'},signal()),/封面/);await assert.rejects(client.draft({title:'x',content:'x',thumb_media_id:'cover',cover_crops:[{ratio:'1_1',x1:-.1,y1:0,x2:1,y2:1}]},signal()),/裁剪区域无效/);client.close()});
 test('plugin credentials stay out of account files and transfer payloads are ordered',async()=>{
  const dir=await mkdtemp(path.join(os.tmpdir(),'blc-publish-'));const commands=new Map(),credentials=new Map();
  try{const dispose=await plugin.activate({pluginId:'blc-plugin-publish',apiVersion:1,dataDir:dir,commands:{register:(id,handler)=>commands.set(id,handler)},credentials:{get:async k=>credentials.get(k)??null,set:async(k,v)=>credentials.set(k,v),delete:async k=>credentials.delete(k)}});
- const saved=await commands.get('config.save')({app_id:'wx-one',app_secret:'SECRET'});assert.equal(saved.app_secret,'');assert.equal(saved.secret_configured,true);assert.doesNotMatch(await readFile(path.join(dir,'publishing/account.json'),'utf8'),/SECRET/);
+ const saved=await commands.get('config.save')({app_id:'wx-one',app_secret:'SECRET',account_name:' 示例公众号 '});assert.equal(saved.app_secret,'');assert.equal(saved.secret_configured,true);assert.equal(saved.account_name,'示例公众号');assert.doesNotMatch(await readFile(path.join(dir,'publishing/account.json'),'utf8'),/SECRET/);
  commands.get('transfer.put')({id:'draft-one',index:0,chunk:'{"articleText":"hello"}'});assert.throws(()=>commands.get('transfer.put')({id:'draft-one',index:0,chunk:'repeat'}),/顺序/);await commands.get('article.save')({transferId:'draft-one'});assert.equal(JSON.parse((await commands.get('article.read')()).chunk).articleText,'hello');
- const changed=await commands.get('config.save')({app_id:'wx-two'});assert.equal(changed.secret_configured,false);assert.equal(commands.size,11);dispose();
+ const changed=await commands.get('config.save')({app_id:'wx-two'});assert.equal(changed.secret_configured,false);assert.equal(commands.size,15);dispose();
  }finally{await rm(dir,{recursive:true,force:true})}
 });
 test('large publishing drafts restore across backend activation using bounded consistent segments',async()=>{

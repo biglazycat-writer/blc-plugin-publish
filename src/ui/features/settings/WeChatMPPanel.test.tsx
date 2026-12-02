@@ -81,6 +81,48 @@ describe('account settings save contract', () => {
   });
 });
 
+describe('发布作者', () => {
+  it('adds authors, marks one as default and saves the list with the config', async () => {
+    const ref = createRef<WeChatMPPanelHandle>();
+    bridge.getWeChatMPConfig.mockResolvedValue({
+      app_id: 'wx-one', app_secret: '', proxy_url: '', secret_configured: true,
+      authors: ['大懒猫'], default_author: '大懒猫',
+    });
+    await act(async () => root.render(<WeChatMPPanel ref={ref} />));
+    expect(element.querySelectorAll('.authorItem')).toHaveLength(1);
+    expect(element.querySelector('.authorItem')?.getAttribute('data-default')).toBe('true');
+
+    const input = element.querySelector<HTMLInputElement>('.authorAdd input')!;
+    await edit(input, '  编辑部  ');
+    await act(async () => element.querySelector<HTMLButtonElement>('.authorAdd button')!.click());
+    expect([...element.querySelectorAll('.authorPick span')].map(node => node.textContent)).toEqual(['大懒猫', '编辑部']);
+
+    // 点第二行的单选，默认作者跟着换
+    await act(async () => element.querySelectorAll<HTMLInputElement>('.authorItem input[type=radio]')[1].click());
+    expect(element.querySelectorAll('.authorItem')[1].getAttribute('data-default')).toBe('true');
+
+    bridge.saveWeChatMPConfig.mockResolvedValue({
+      app_id: 'wx-one', app_secret: '', proxy_url: '', secret_configured: true,
+      authors: ['大懒猫', '编辑部'], default_author: '编辑部',
+    });
+    await act(async () => { await ref.current!.save(); });
+    expect(bridge.saveWeChatMPConfig.mock.calls[0][0]).toMatchObject({
+      authors: ['大懒猫', '编辑部'], default_author: '编辑部',
+    });
+  });
+
+  it('drops the default mark when its author is removed', async () => {
+    bridge.getWeChatMPConfig.mockResolvedValue({
+      app_id: 'wx-one', app_secret: '', proxy_url: '', secret_configured: true,
+      authors: ['大懒猫', '编辑部'], default_author: '大懒猫',
+    });
+    await act(async () => root.render(<WeChatMPPanel />));
+    await act(async () => element.querySelectorAll<HTMLButtonElement>('.authorRemove')[0].click());
+    expect([...element.querySelectorAll('.authorPick span')].map(node => node.textContent)).toEqual(['编辑部']);
+    expect(element.querySelector('.authorItem')?.getAttribute('data-default')).toBeNull();
+  });
+});
+
 it('reports a successful allowlist check without claiming an IP was detected, then clears it on failure', async () => {
   bridge.detectWeChatMPEgressIP.mockResolvedValueOnce({ ip: '', whitelisted: true }).mockRejectedValueOnce(new Error('connection unavailable'));
   await act(async () => root.render(<WeChatMPPanel />));

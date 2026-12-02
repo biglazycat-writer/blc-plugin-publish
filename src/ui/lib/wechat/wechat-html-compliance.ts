@@ -82,6 +82,33 @@ function flattenPreWhitespace(element: Element): void {
   }
 }
 
+/**
+ * 代码块在手机上的换行策略。
+ *
+ * 主题喜欢给 `pre` 配 `overflow-x: auto` 加 `code { white-space: pre }`（桌面编辑器里
+ * 是横向滚动的代码窗）。这套在公众号里会翻车：正文被撑宽，整篇文章出现横向滚动条，
+ * 手机上要左右拖着读。微信自己的文章页也不做横向滚动，所以这里统一改成换行：
+ * 覆盖掉 `white-space` / `overflow` 一类声明，强制 `pre-wrap` + 断词。
+ */
+const CODE_WRAP_STYLE = [
+  'white-space:pre-wrap',
+  'word-break:break-word',
+  'overflow-wrap:anywhere',
+  'max-width:100%',
+]
+const OVERFLOW_STYLE_RULE = /^(?:white-space|word-break|overflow-wrap|overflow|overflow-x|overflow-y)\s*:/i
+
+function forceCodeWrap(element: Element): void {
+  const targets = [element, ...Array.from(element.querySelectorAll('code'))]
+  for (const target of targets) {
+    const kept = (target.getAttribute('style') || '')
+      .split(';')
+      .map((rule) => rule.trim())
+      .filter((rule) => rule && !OVERFLOW_STYLE_RULE.test(rule))
+    target.setAttribute('style', [...kept, ...CODE_WRAP_STYLE].join(';'))
+  }
+}
+
 function sanitizeElement(element: Element): Element | null {
   const tagName = element.tagName.toLowerCase();
   if (["style", "script", "link"].includes(tagName)) {
@@ -144,6 +171,7 @@ export function normalizeWechatHtmlFragment(html: string): string {
   // 改名 section 丝毫不丢样式；代码文本同步转成 <br> + 不间断空格（布局管线
   // renderCode 的同一套做法），换行不再依赖 white-space。
   for (const pre of Array.from(template.content.querySelectorAll("pre"))) {
+    forceCodeWrap(pre);
     flattenPreWhitespace(pre);
     replaceTagName(pre, "section");
   }

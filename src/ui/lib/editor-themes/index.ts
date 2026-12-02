@@ -22,7 +22,7 @@ export * from './overrides'
 export * from './theme-parse'
 
 /**
- * 默认主题（原来是「磨砂玻璃」，现在是「默认主题」）。
+ * 产品默认主题（冷雾玻璃）。
  *
  * 新装、旧配置里的空 id、以及当前主题已被删除时都落到它身上 —— 产品始终有一套
  * 完整的主题在外观上，不会出现「界面有主题、正文裸奔」的半套状态。
@@ -45,12 +45,12 @@ export function findTheme(
 }
 
 /**
- * 默认主题也被删掉时的兜底：只有排版底座，没有任何主题装饰。
+ * 连默认主题都被删掉时的兜底：只有排版底座，没有任何主题装饰。
  */
 export const PLAIN_THEME: EditorTheme = {
   id: DEFAULT_EDITOR_THEME_ID,
-  name: '默认主题',
-  description: '编辑器默认排版，不套用扩展主题',
+  name: '纯排版',
+  description: '只有基础排版，不套用任何主题装饰',
   tags: [],
   css: '',
   source: '',

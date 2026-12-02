@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 
 import { createRoot } from 'react-dom/client';
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Send, Settings2 } from 'lucide-react';
 import writing from './i18n/zh-CN/writing.json';
 import settings from './i18n/zh-CN/settings.json';
 import common from './i18n/zh-CN/common.json';
@@ -11,7 +11,6 @@ import type { WeChatMPPanelHandle } from './features/settings/WeChatMPPanel';
 import { sdk, invoke, transfer, readArticle } from './bridge/publishing-api';
 const WeChatPublishModal = lazy(() => import('./features/writing/modals/WeChatPublishModal').then(module => ({ default: module.WeChatPublishModal })));
 const WeChatMPPanel = lazy(() => import('./features/settings/WeChatMPPanel').then(module => ({ default: module.WeChatMPPanel })));
-const ThemePicker = lazy(() => import('./ThemePicker'));
 
 import './style.css';
 
@@ -35,6 +34,7 @@ function App() {
   const [saved, setSaved] = useState(true);
   const [accountDirty, setAccountDirty] = useState(false);
   const [returning, setReturning] = useState(false);
+  const [publishActionTarget, setPublishActionTarget] = useState<HTMLDivElement | null>(null);
   const returningRef = useRef(false);
   const latest = useRef<PublishDraft | null>(null);
   const articleSaved = useRef(true);
@@ -133,25 +133,43 @@ function App() {
     finally { returningRef.current = false; setReturning(false); }
   };
 
+  const backToArticle = canReturnToArticle && (
+    <button type="button" className="publisherUtility publisherBack" disabled={returning} title="返回原文章"
+      aria-label={returning ? '正在返回…' : '返回原文章'} onClick={() => void returnToArticle()}>
+      <ArrowLeft size={14} /><span className="publisherBackLabel">{returning ? '正在返回…' : '返回原文章'}</span>
+    </button>
+  );
+
   return <main className="publisher">
     <header className="publisherHeader">
-      {canReturnToArticle && <button className="publisherBack" disabled={returning} onClick={() => void returnToArticle()}><ArrowLeft size={15} />{returning ? '正在返回…' : '返回原文章'}</button>}
-      <div><strong>微信公众号发布</strong><small>大懒猫写作插件</small></div>
-      <nav aria-label="插件导航">
-        <button aria-current={page === 'publish' ? 'page' : undefined} onClick={() => void navigate('publish')}>文章发布</button>
-        <button aria-current={page === 'settings' ? 'page' : undefined} onClick={() => void navigate('settings')}>账号设置</button>
-      </nav>
-      {page === 'publish' && <Suspense fallback={null}><ThemePicker /></Suspense>}
-      {(draft || page === 'settings') && <small role="status" className={saveError ? 'error' : accountDirty ? 'dirty' : undefined}>{saveError ? '本地发布稿保存失败' : accountDirty ? '账号设置未保存' : page === 'settings' ? '账号设置已保存' : saved ? '本地发布稿已保存' : '正在保存本地发布稿…'}</small>}
-      {saveError && <button onClick={() => void persist().catch(() => {})}>重试保存</button>}
+      <div className="publisherIdentity">
+        <span className="publisherMark" aria-hidden="true"><Send size={17} /></span>
+        <h1>微信公众号发布</h1>
+        <small>大懒猫写作插件</small>
+      </div>
+      <div className="publisherHeaderAction" ref={setPublishActionTarget} />
     </header>
     {error && <p role="alert" className="settingsErr">{error}</p>}
     {saveError && <p role="alert" className="settingsErr">本地发布稿未能保存：{saveError}</p>}
     <Suspense fallback={<p role="status">正在加载页面…</p>}>{page === 'settings'
-      ? <div className="accountSettings"><WeChatMPPanel ref={account} onDirtyChange={accountChanged} /></div>
+      ? <div className="accountSettings">
+          <div className="publisherAccountBar">
+            <button type="button" className="publisherUtility" onClick={() => void navigate('publish')}><ArrowLeft size={14} />文章发布</button>
+            {backToArticle}
+          </div>
+          <WeChatMPPanel ref={account} onDirtyChange={accountChanged} />
+        </div>
       : draft
-        ? <WeChatPublishModal open markdownText={draft.articleText ?? ''} title={draft.publishTitle} draft={draft} onDraftChange={changed} />
+        ? <WeChatPublishModal
+            open markdownText={draft.articleText ?? ''} title={draft.publishTitle} draft={draft} onDraftChange={changed}
+            publishActionTarget={publishActionTarget} headerAction={backToArticle}
+            settingsAction={<button type="button" className="publisherUtility" onClick={() => void navigate('settings')}><Settings2 size={14} />账号设置</button>}
+          />
         : <p role="status">正在读取文章…</p>}</Suspense>
+    {(draft || page === 'settings') && <footer className="publisherStatus">
+      <small role="status" className={saveError ? 'error' : accountDirty ? 'dirty' : undefined}>{saveError ? '本地发布稿保存失败' : accountDirty ? '账号设置未保存' : page === 'settings' ? '账号设置已保存' : saved ? '本地发布稿已保存' : '正在保存本地发布稿…'}</small>
+      {saveError && <button type="button" className="publisherUtility" onClick={() => void persist().catch(() => {})}>重试保存</button>}
+    </footer>}
   </main>;
 }
 

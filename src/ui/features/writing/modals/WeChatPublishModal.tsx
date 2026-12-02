@@ -1,38 +1,42 @@
 import { useScheduledValue } from '../../../lib/use-scheduled-value'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import i18next from 'i18next'
-import { Check, Cloud, Copy, Image as ImageIcon, Loader2, Send, SlidersHorizontal, X } from 'lucide-react'
+import { Check, Copy, Image as ImageIcon, Loader2, Monitor, Send, SlidersHorizontal, Smartphone, Trash2 } from 'lucide-react'
 import type { JSONContent } from '@tiptap/core'
-import type { WeChatMPDraftImage, WeChatMPMaterial } from '../../../types/models'
-import { ImageLibraryPicker } from '../../images/ImageLibraryPicker'
+import type { WeChatMPDraftImage, WeChatMPDraftInput, WeChatPublication } from '../../../types/models'
+import { WeChatCoverPicker, type ArticleCoverImage, type CoverChoice } from '../../images/WeChatCoverPicker'
 import { docFromMarkdown } from '../../../lib/content-model'
 import { publishingApi } from '../../../bridge/publishing-api'
-import { exportWechatHtmlFromJson } from '../../../lib/wechat/wechat-export'
+import { exportWechatHtmlFromJson, leadingWeChatTitle, splitLeadingTitle } from '../../../lib/wechat/wechat-export'
 import { collectMermaidPngsFromJson, mermaidImageSrc } from '../../../lib/mermaid-inline'
 import type { MermaidPng } from '../../../lib/mermaid-render'
-import { buildLayoutHtml, planSummary } from '../../../lib/wechat/layout'
-import {
-  findTheme,
-  PLAIN_THEME,
-  themeHasStructure,
-  type WeChatStyleOverrides,
-} from '../../../lib/editor-themes'
-import { useThemes } from '../../../lib/editor-themes/theme-store'
-import { useThemeId } from '../../../lib/theme'
+import type { WeChatStyleOverrides } from '../../../lib/editor-themes/overrides'
+import { getWeChatThemeStyle } from '../../../lib/wechat/wechat-themes'
+import { useWeChatTheme } from '../../../lib/theme'
+import ThemePicker from '../../../ThemePicker'
 import { copyWeChatHtml, toWeChatPlain } from '../../../lib/wechat-html'
+import { weChatPreviewDocument } from '../../../lib/wechat/wechat-preview'
+import { parseStory, STORY_LANGUAGE } from '../../../lib/wechat/wechat-story'
+import { COVER_RATIOS, fitCoverCrop, orientCoverSize, type CoverCrop, type CoverFramings, type CoverRatio, type CoverRotation } from '../../../../cover-crop'
+import { WeChatCoverImage } from './WeChatCoverCropper'
+import { MarkdownToolbar } from './MarkdownToolbar'
+import { WeChatPublishSchedule } from './WeChatPublishSchedule'
 import { wt } from '../wt'
 import './modal.css'
 
-export type PublishDraft = {articleText:string;publishTitle:string;authorName?:string;coverImage?:string;coverMediaID?:string;coverMode?:'2.35_1'|'1_1'|'both';openComment?:boolean;onlyFansCanComment?:boolean;digest?:string;styleOverrides?:WeChatStyleOverrides}
+export type PublishDraft = {articleText:string;publishTitle:string;sourceTitle?:string;authorName?:string;coverImage?:string;coverMediaID?:string;coverMode?:CoverRatio | 'both';coverFraming?:CoverFramings;coverRotation?:CoverRotation;openComment?:boolean;onlyFansCanComment?:boolean;digest?:string;styleOverrides?:WeChatStyleOverrides}
 type Props = {
-  draft?: PublishDraft
+  draft?: PublishDraft & { coverArtwork?: { src: string } }
   onDraftChange?: (draft: PublishDraft) => void
   open: boolean
   markdownText: string
   title?: string
   author?: string
+  publishActionTarget: HTMLElement | null
+  /** 顶部操作区里排在「发布到微信公众号」左边的按钮（如返回原文章）。 */
+  headerAction?: ReactNode
+  settingsAction?: ReactNode
 }
 
 // LOCAL_IMG_RE matches an in-editor image that lives in the local library.
@@ -89,296 +93,105 @@ function hasTransparency(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2
   return false
 }
 
-// collectImageSrcs walks a tiptap doc and returns every distinct article image
-// that must be copied into the current WeChat account's material library.
-function collectImageSrcs(doc: JSONContent | null): string[] {
-  if (!doc) return []
-  const found = new Set<string>()
+function collectArticleImages(doc: JSONContent | null): ArticleCoverImage[] {
+  const found = new Map<string, ArticleCoverImage>()
+  const add = (src: string, alt?: string) => {
+    if ((!LOCAL_IMG_RE.test(src) && !/^(?:https?:\/\/|data:image\/)/i.test(src)) || found.has(src)) return
+    const filename = src.startsWith('data:') ? '' : src.split(/[?#]/, 1)[0].split('/').pop()
+    found.set(src, { src, name: alt?.trim() || filename || `文章图片 ${found.size + 1}` })
+  }
   const walk = (node: JSONContent) => {
     if (node.type === 'image') {
-      const src = (node.attrs?.src as string) || ''
-      if (shouldUploadToWechat(src)) found.add(src)
+      add(String(node.attrs?.src || ''), typeof node.attrs?.alt === 'string' ? node.attrs.alt : undefined)
+    }
+    if (node.type === 'codeBlock' && node.attrs?.language === STORY_LANGUAGE) {
+      const story = parseStory(node.content?.map(child => child.text ?? '').join('') ?? '')
+      if (story) add(story.src, story.alt)
     }
     node.content?.forEach(walk)
   }
-  doc.content?.forEach(walk)
-  return [...found]
+  doc?.content?.forEach(walk)
+  return [...found.values()]
 }
-
-// buildDocWithHeader prepends an optional author line so the exported body
-// carries it. 正文标题不再注入：文档自身的 H1（结构增强主题的封面）已经承担标题。
-function buildDocWithHeader(doc: JSONContent, author: string | undefined): JSONContent {
-  const head: JSONContent[] = []
-  if (author?.trim()) {
-    head.push({
-      type: 'paragraph',
-      attrs: { textAlign: 'center' },
-      content: [{ type: 'text', text: author.trim(), marks: [{ type: 'textStyle', attrs: { color: '#999999' } }] }],
-    })
-  }
-  if (head.length === 0) return doc
-  return { ...doc, content: [...head, ...(doc.content || [])] }
-}
-
-// PREVIEW_SHELL wraps the exported HTML in a phone-width, WeChat-reader-like
-// page for the srcDoc iframe. Kept inline (no separate helper module).
-function previewShell(html: string): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<!-- 正文里直接引用的 mmbiz 图片有 Referer 防盗链，预览文档整体禁用来源。 -->
-<meta name="referrer" content="no-referrer"><style>
-html,body{margin:0;padding:0;background:#f4f5f7;-webkit-font-smoothing:antialiased;}
-.wrap{max-width:677px;margin:0 auto;padding:18px 16px 40px;background:#fff;min-height:100vh;box-sizing:border-box;}
-</style></head><body><div class="wrap">${html || `<p style="color:#bbb;text-align:center;margin-top:40px">${wt('wechatPublish.previewEmpty')}</p>`}</div></body></html>`
-}
-
-// ---- 封面来源与展示比例 -------------------------------------------------
-//
-// 公众号的图文封面在两种场合被裁成两种比例：头条位是 2.35:1 横幅，次条位是
-// 1:1 方图。draft/add 的 cover_info.crop_percent_list 允许把这两个比例的裁剪
-// 区域预先上报（归一化坐标，由后端按居中构图计算），不传则由微信客户端自行
-// 裁剪——这就是「默认」选项的语义。
 
 // batchget_material 每页最多 20 条，超出会被接口直接拒绝。
-const MATERIAL_PAGE_SIZE = 20
-
-type CoverMode = '2.35_1' | '1_1' | 'both'
-
-function ratiosForCoverMode(mode: CoverMode): string[] {
-  if (mode === 'both') return ['2.35_1', '1_1']
-  return [mode]
-}
-
-function formatMaterialTime(seconds?: number): string {
-  if (!seconds) return ''
-  const date = new Date(seconds * 1000)
-  const language = i18next.isInitialized ? i18next.language : 'zh-CN'
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(language)
-}
-
-type MaterialPickerProps = {
-  open: boolean
-  onClose: () => void
-  onPick: (material: WeChatMPMaterial) => void
-}
-
-/**
- * 分页浏览公众号永久图片素材。选中后直接引用其 media_id 作为封面（后端
- * CreateDraft 对 thumb_media_id 优先采用），不重复上传、不再消耗素材配额。
- * 与 ImageLibraryPicker 同样必须挂到 body：发布面板带 contain 定位会把
- * fixed 遮罩挤进容器。
- */
-export function WeChatMaterialPicker({ open, onClose, onPick }: MaterialPickerProps) {
-  const { t } = useTranslation(['writing', 'common'])
-  const [items, setItems] = useState<WeChatMPMaterial[]>([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-
-  const loadPage = useCallback(async (offset: number, replace: boolean) => {
-    setLoading(true)
-    setError('')
-    try {
-      const page = await publishingApi.listWeChatMPMaterial(offset, MATERIAL_PAGE_SIZE)
-      const fresh = page.items || []
-      setItems((current) => (replace ? fresh : current.concat(fresh)))
-      setTotal(page.total_count || 0)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    // Reset on every open so a re-open never shows a stale half-page.
-    if (open) void loadPage(0, true)
-  }, [open, loadPage])
-
-  if (!open) return null
-
-  const hasMore = items.length > 0 && items.length < total
-
-  const pick = (material: WeChatMPMaterial) => {
-    onPick(material)
-    onClose()
-  }
-
-  return createPortal(
-    <div className="lbModalOverlay">
-      <div className="lbModal gallery">
-        <div className="lbModalHeader">
-          <span className="lbModalTitle">{t('wechatPublish.materialTitle')}</span>
-          <button className="lbModalClose" onClick={onClose} aria-label={t('common:actions.close')}>
-            <X size={16} />
-          </button>
-        </div>
-        <div className="lbModalBody wechatMaterialBody">
-          {error && <div className="settingsErr">{error}</div>}
-          {items.length === 0 && !loading && !error && (
-            <div className="wechatMaterialEmpty">{t('wechatPublish.materialEmpty')}</div>
-          )}
-          {items.length > 0 && (
-            <div className="wechatMaterialGrid">
-              {items.map((material) => (
-                <button
-                  key={material.media_id}
-                  type="button"
-                  className="wechatMaterialCard"
-                  onClick={() => pick(material)}
-                  title={material.name || material.media_id}
-                >
-                  {/* mmbiz CDN 按 Referer 防盗链：本应用页面发起的请求会带上
-                      wails.localhost 来源，被替换成「未经许可不可引用」占位图；
-                      不带 Referer 则放行，故显式关闭。 */}
-                  <img className="wechatMaterialThumb" src={material.url} alt={material.name || t('wechatPublish.materialAlt')} loading="lazy" referrerPolicy="no-referrer" />
-                  <span className="wechatMaterialName">{material.name || t('wechatPublish.unnamedMaterial')}</span>
-                  <span className="wechatMaterialDate">{formatMaterialTime(material.update_time)}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {loading && (
-            <div className="wechatMaterialLoading"><Loader2 size={14} className="wechatSpin" /> {t('wechatPublish.loadingMaterials')}</div>
-          )}
-        </div>
-        <div className="lbModalFooter wechatMaterialFooter">
-          <span className="wechatMaterialCount">
-            {total > 0 ? `${items.length} / ${total}` : ''}
-          </span>
-          {hasMore && (
-            <button type="button" className="lbBtn ghost" onClick={() => void loadPage(items.length, false)} disabled={loading}>
-              {t('wechatPublish.loadMore')}
-            </button>
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body,
-  )
-}
+const PREVIEW_WIDTHS = { mobile: 393, desktop: 780 } as const
 
 type CoverDigestCardProps = {
   title?: string
   onTitleChange: (value: string) => void
   author: string
+  authors: readonly string[]
   digest: string
   coverImage: string
-  coverMediaID: string
-  coverMode: CoverMode
+  coverRatio: CoverRatio
+  crops: CoverCrop[]
+  coverAspect?: number
+  coverRotation: CoverRotation
+  coverReadError: boolean
   openComment: boolean
   onlyFansCanComment: boolean
   onChangeAuthor: (value: string) => void
   onChangeDigest: (value: string) => void
-  onChangeMode: (mode: CoverMode) => void
   onToggleComment: (open: boolean) => void
   onToggleFansOnly: (fansOnly: boolean) => void
-  onPickLocal: () => void
-  onPickMaterial: () => void
+  onChooseCover: () => void
   onRemoveCover: () => void
 }
 
-/**
- * 公众号后台的「封面和摘要」不是一张表单，而是长成订阅号信息流样子的卡片：
- * 头条位是标题压在 2.35:1 大图上，次条位是标题旁的小方图。这里按同样的视觉
- * 直接操作——点空位选封面、悬停大图出更换入口、摘要和作者就地点击编辑。
- * 卡片呈现的样子即发出后在消息列表里的样子；展示比例切换时整个卡片会在
- * 「头条大图」与「次条小图」两种形态之间切换，而不是仅仅记一个参数。
- */
 function CoverDigestCard(props: CoverDigestCardProps) {
   const { t } = useTranslation(['writing', 'common'])
-  // auto 未定裁剪时微信默认也以头条样式展示，故除明确选择次条比例外都按大图画。
-  const headlineStyle = props.coverMode !== '1_1'
-  const coverModeOptions: Array<{ value: CoverMode; label: string; hint: string }> = [
-    { value: '2.35_1', label: t('wechatPublish.modeHeadline'), hint: t('wechatPublish.modeHeadlineHint') },
-    { value: '1_1', label: t('wechatPublish.modeSquare'), hint: t('wechatPublish.modeSquareHint') },
-    { value: 'both', label: t('wechatPublish.modeBoth'), hint: t('wechatPublish.modeBothHint') },
-  ]
+  const landscape = props.coverRatio === '2.35_1'
   const titleText = props.title?.trim() || t('wechatPublish.untitledArticle')
-  const coverActions = props.coverImage ? (
-    <div className="wccActions">
-      <button type="button" onClick={props.onPickLocal}>{t('wechatPublish.changeLocal')}</button>
-      <button type="button" onClick={props.onPickMaterial}>{t('wechatPublish.changeMaterial')}</button>
-      <button type="button" className="danger" onClick={props.onRemoveCover}>{t('wechatPublish.removeCover')}</button>
-    </div>
-  ) : null
 
   return (
     <div className="wccCard">
       <div className="wccHead">
         <span>{t('wechatPublish.coverDigestTitle')}</span>
-        <select
-          className="wccModeSelect"
-          aria-label={t('wechatPublish.modeAria')}
-          value={props.coverMode}
-          onChange={(event) => props.onChangeMode(event.target.value as CoverMode)}
-        >
-          {coverModeOptions.map((option) => (
-            <option key={option.value} value={option.value} title={option.hint}>
-              {option.label}
-            </option>
-          ))}
-        </select>
       </div>
 
-      {/* 标题与公众号后台一致地摆在封面之前；改这里，下方大图/次条预览里的
-          标题即时跟随。默认取章节标题，只在发布时生效，不回写正文。 */}
-      <input
-        className="wccTitleInput"
-        value={props.title || ''}
-        aria-label={t('wechatPublish.publishTitleAria')}
-        placeholder={t('wechatPublish.untitledArticle')}
-        onChange={(event) => props.onTitleChange(event.target.value)}
-      />
+      <label className="wccField">
+        <span>{t('wechatPublish.publishTitleAria')}</span>
+        <input
+          className="wccTitleInput"
+          value={props.title || ''}
+          aria-label={t('wechatPublish.publishTitleAria')}
+          placeholder={t('wechatPublish.untitledArticle')}
+          onChange={(event) => props.onTitleChange(event.target.value)}
+        />
+      </label>
 
-      {headlineStyle && (
-        <div className={`wccBanner ${props.coverImage ? '' : 'empty'}`}>
-          {props.coverImage ? (
-            <>
-              <img src={props.coverImage} alt={t('wechatPublish.bannerCoverAlt')} referrerPolicy="no-referrer" />
-              <div className="wccScrim" />
-              <span className="wccBannerTitle">{titleText}</span>
-              {props.coverMediaID && <span className="wccBadge">{t('wechatPublish.badgeFromMaterial')}</span>}
-              {coverActions}
-            </>
-          ) : (
-            <button type="button" className="wccBannerAdd" onClick={props.onPickLocal}>
-              <ImageIcon size={18} />
-              <span>{t('wechatPublish.addCover')}</span>
-              <small>{t('wechatPublish.addCoverHint')}</small>
-            </button>
-          )}
-        </div>
-      )}
-
-      {!headlineStyle && (
+      {landscape ? (
+        props.coverImage ? (
+          <div className="wccFeedCard">
+            <div className="wccBanner"><WeChatCoverImage src={props.coverImage} alt={t('wechatPublish.bannerCoverAlt')} crop={props.crops.find(crop => crop.ratio === '2.35_1')} aspect={props.coverAspect} rotation={props.coverRotation} /></div>
+            <div className="wccFeedTitle">{titleText}</div>
+          </div>
+        ) : (
+          <div className="wccBanner empty"><ImageIcon size={21} aria-hidden="true" /></div>
+        )
+      ) : (
         <div className="wccRowItem">
           {props.coverImage ? (
-            <img className="wccRowThumb" src={props.coverImage} alt={t('wechatPublish.rowCoverAlt')} referrerPolicy="no-referrer" />
+            <div className="wccRowThumb"><WeChatCoverImage src={props.coverImage} alt={t('wechatPublish.rowCoverAlt')} crop={props.crops.find(crop => crop.ratio === '1_1')} aspect={props.coverAspect} rotation={props.coverRotation} /></div>
           ) : (
-            <button type="button" className="wccRowThumbAdd" onClick={props.onPickLocal}>
-              <ImageIcon size={14} />
-            </button>
+            <div className="wccRowThumb empty"><ImageIcon size={15} aria-hidden="true" /></div>
           )}
           <div className="wccRowBody">
             <span className="wccRowTitle">{titleText}</span>
             <span className="wccRowSub">{t('wechatPublish.rowSub')}</span>
           </div>
-          {coverActions}
         </div>
       )}
 
-      {props.coverMode === 'both' && (
-        <div className="wccNote">{t('wechatPublish.bothNote')}</div>
-      )}
+      <div className="wccCoverActions">
+        <button type="button" className="lbBtn" onClick={props.onChooseCover}><ImageIcon size={15} />{t('wechatPublish.chooseCover')}</button>
+        <button type="button" className="lbBtn" disabled={!props.coverImage} onClick={props.onRemoveCover}><Trash2 size={14} />{t('wechatPublish.removeCover')}</button>
+      </div>
+      {props.coverReadError && <p className="wccNote" role="alert">{t('wechatPublish.coverReadFailed')}</p>}
 
-      {!props.coverImage && (
-        <div className="wccSourceChips">
-          <button type="button" onClick={props.onPickLocal}><ImageIcon size={12} /> {t('wechatPublish.sourceLocal')}</button>
-          <button type="button" onClick={props.onPickMaterial}><Cloud size={12} /> {t('wechatPublish.sourceMaterial')}</button>
-        </div>
-      )}
-
-      <label className="wccDigest">
+      <label className="wccField wccDigest">
+        <span>{t('wechatPublish.digestLabel')}<small aria-hidden="true">{Array.from(props.digest).length}/120</small></span>
         <textarea
           value={props.digest}
           rows={2}
@@ -386,16 +199,18 @@ function CoverDigestCard(props: CoverDigestCardProps) {
           placeholder={t('wechatPublish.digestPlaceholder')}
           onChange={(event) => props.onChangeDigest(event.target.value)}
         />
-        <span>{Array.from(props.digest).length}/120</span>
       </label>
 
-      <input
-        className="wccAuthor"
-        value={props.author}
-        maxLength={40}
-        placeholder={t('wechatPublish.authorPlaceholder')}
-        onChange={(event) => props.onChangeAuthor(event.target.value)}
-      />
+      <div className="wccField">
+        <span>{t('wechatPublish.authorLabel')}</span>
+        <input value={props.author} maxLength={40} placeholder={t('wechatPublish.authorPlaceholder')}
+          aria-label={t('wechatPublish.authorLabel')}
+          onChange={(event) => props.onChangeAuthor(event.target.value)} />
+        {props.authors.length > 0 && <div className="wccAuthorChips" role="group" aria-label={t('wechatPublish.authorPresets')}>
+          {props.authors.map(name => <button type="button" key={name} className="wccAuthorChip"
+            aria-pressed={props.author.trim() === name} onClick={() => props.onChangeAuthor(name)}>{name}</button>)}
+        </div>}
+      </div>
 
       {/* 留言是 draft/add 官方字段（need_open_comment / only_fans_can_comment）；
           原创声明、赞赏等没有 API，保持后台手动操作。 */}
@@ -430,26 +245,50 @@ function CoverDigestCard(props: CoverDigestCardProps) {
 export function WeChatPublishModal(props: Props) {
   const { t } = useTranslation(['writing', 'common'])
   const { open, markdownText, title, author } = props
-  // 主题只有一套 —— 编辑器主题管理里选的那个。发布面板不再有自己的主题偏好，
-  // 换主题走顶部工具栏的「主题」菜单，两边始终一致。
-  const themes = useThemes()
-  const { themeId } = useThemeId()
+  const theme = useWeChatTheme()
   const [authorName, setAuthorName] = useState(props.draft?.authorName ?? author ?? '')
-  // 发布标题默认取章节标题，但允许在此处改一份「发布用标题」——仅作用于本次
-  // 发布与预览，不回写正文。打开弹窗时重置，跟随最新内容。
-  const [publishTitle, setPublishTitle] = useState(title || '')
+  const [publishTitle, setPublishTitle] = useState(props.draft?.publishTitle ?? title ?? '')
+  const [sourceTitle, setSourceTitle] = useState(props.draft?.sourceTitle ?? (title?.trim() || undefined))
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
   const [publishing, setPublishing] = useState(false)
-  const [coverImage, setCoverImage] = useState(props.draft?.coverImage ?? '')
+  const [schedule, setSchedule] = useState(false)
+  const [scheduledAt, setScheduledAt] = useState('')
+  const [lastPublication, setLastPublication] = useState<WeChatPublication>()
+  const articleSource = useRef<HTMLTextAreaElement>(null)
+  const [previewDevice, setPreviewDevice] = useState<'mobile' | 'desktop'>('mobile')
+  const previewViewport = useRef<HTMLDivElement>(null)
+  const [previewWidth, setPreviewWidth] = useState<number>(PREVIEW_WIDTHS.desktop)
+  const [previewTime] = useState(() => new Date())
+  const deviceWidth = PREVIEW_WIDTHS[previewDevice]
+  const previewScale = Math.min(1, previewWidth / deviceWidth)
+  const [compactPane, setCompactPane] = useState<'source' | 'preview' | 'settings'>('preview')
+  // An already applied cover remains usable as a regular image in a saved draft.
+  const savedArtwork = props.draft?.coverArtwork?.src
+  const [coverImage, setCoverImage] = useState(savedArtwork ?? props.draft?.coverImage ?? '')
   // 封面来源。coverMediaID 非空表示选自公众号素材库（发布时直接引用
   // media_id）；为空则按本地图片处理，发布时上传并换取永久 media_id。
-  const [coverMediaID, setCoverMediaID] = useState(props.draft?.coverMediaID ?? '')
+  const [coverMediaID, setCoverMediaID] = useState(savedArtwork ? '' : props.draft?.coverMediaID ?? '')
+  const [coverFraming, setCoverFraming] = useState<CoverFramings>(savedArtwork ? {} : props.draft?.coverFraming ?? {})
+  const [coverRotation, setCoverRotation] = useState<CoverRotation>(savedArtwork ? 0 : props.draft?.coverRotation ?? 0)
+  const [coverDimensions, setCoverDimensions] = useState<{ src: string; width: number; height: number }>()
+  const [accountName, setAccountName] = useState('')
+  const [savedAuthors, setSavedAuthors] = useState<string[]>([])
   const [coverPickerOpen, setCoverPickerOpen] = useState(false)
-  const [materialPickerOpen, setMaterialPickerOpen] = useState(false)
-  // 单篇头条是公众号最常见的发布形态，故默认按 2.35:1 预置裁剪。
-  const [coverMode, setCoverMode] = useState<CoverMode>(props.draft?.coverMode ?? '2.35_1')
+  const [coverRatio, setCoverRatio] = useState<CoverRatio>(props.draft?.coverMode === '1_1' ? '1_1' : '2.35_1')
+  const coverSize = coverDimensions?.src === coverImage ? coverDimensions : undefined
+  const orientedCover = coverSize?.width && coverSize.height ? orientCoverSize(coverSize.width, coverSize.height, coverRotation) : undefined
+  const coverCrops = orientedCover
+    ? COVER_RATIOS.map(ratio => fitCoverCrop(ratio, orientedCover.width, orientedCover.height, coverFraming[ratio]))
+    : []
+  const chooseCover = (cover: CoverChoice) => {
+    setCoverImage(cover.src)
+    setCoverMediaID(cover.mediaID)
+    setCoverRatio(cover.ratio)
+    setCoverFraming(cover.framing)
+    setCoverRotation(cover.rotation)
+  }
   // 留言配置直接对应 draft/add 的 need_open_comment / only_fans_can_comment。
   const [openComment, setOpenComment] = useState(props.draft?.openComment ?? false)
   const [onlyFansCanComment, setOnlyFansCanComment] = useState(props.draft?.onlyFansCanComment ?? false)
@@ -473,16 +312,50 @@ export function WeChatPublishModal(props: Props) {
   }, [open, author])
 
   useEffect(() => {
-    if (open) setArticleText(markdownText || '')
+    if (!open) return
+    // 文首 `# 标题` 既是发布标题，也是正文里重复的大标题：认出来后填进设置、从源码里删掉。
+    const leading = splitLeadingTitle(markdownText || '')
+    setArticleText(leading ? leading.body : markdownText || '')
+    setPublishTitle(leading?.title ?? (props.draft?.publishTitle ?? title ?? ''))
+    if (leading) setSourceTitle(leading.title)
   }, [open])
 
   useEffect(() => {
-    if (open) setPublishTitle(title || '')
+    props.onDraftChange?.({articleText,publishTitle,sourceTitle,authorName,coverImage,coverMediaID,coverMode:coverRatio,coverFraming,coverRotation,openComment,onlyFansCanComment,digest,styleOverrides})
+  }, [articleText,publishTitle,sourceTitle,authorName,coverImage,coverMediaID,coverRatio,coverFraming,coverRotation,openComment,onlyFansCanComment,digest,styleOverrides])
+
+  useEffect(() => {
+    if (!open || !coverImage) return
+    const image = new Image()
+    image.referrerPolicy = 'no-referrer'
+    image.onload = () => setCoverDimensions({ src: coverImage, width: image.naturalWidth, height: image.naturalHeight })
+    image.onerror = () => setCoverDimensions({ src: coverImage, width: 0, height: 0 })
+    image.src = coverImage
+    return () => { image.onload = null; image.onerror = null }
+  }, [open, coverImage])
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    void publishingApi.getWeChatMPConfig().then(config => {
+      if (!active) return
+      setAccountName(config.account_name || '')
+      setSavedAuthors(config.authors ?? [])
+      // 账号里配好的默认作者只在本地草稿还没写过作者时补位。
+      if (config.default_author) setAuthorName(current => current.trim() ? current : config.default_author)
+    }).catch(() => {})
+    return () => { active = false }
   }, [open])
 
   useEffect(() => {
-    props.onDraftChange?.({articleText,publishTitle,authorName,coverImage,coverMediaID,coverMode,openComment,onlyFansCanComment,digest,styleOverrides})
-  }, [articleText,publishTitle,authorName,coverImage,coverMediaID,coverMode,openComment,onlyFansCanComment,digest,styleOverrides])
+    const viewport = previewViewport.current
+    if (!open || !viewport || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setPreviewWidth(entry.contentRect.width)
+    })
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [open])
 
   // The source pane is the single editing surface for this publishing mode.
   const parsed = useScheduledValue<JSONContent | null>(() => {
@@ -491,7 +364,15 @@ export function WeChatPublishModal(props: Props) {
   }, [open, articleText], null)
   const doc = parsed.value
 
-  const imageSrcs = useMemo(() => collectImageSrcs(doc), [doc])
+  useEffect(() => {
+    if (!doc || parsed.pending || sourceTitle !== undefined) return
+    const inferred = leadingWeChatTitle(doc)
+    setSourceTitle(inferred)
+    if (inferred) setPublishTitle(value => value || inferred)
+  }, [doc, parsed.pending, sourceTitle])
+
+  const articleImages = useMemo(() => collectArticleImages(doc), [doc])
+  const imageSrcs = useMemo(() => articleImages.map(image => image.src).filter(shouldUploadToWechat), [articleImages])
 
   // 图表渲染是异步的，导出管线是同步的：开面板时先全部位图化备好。
   useEffect(() => {
@@ -553,63 +434,35 @@ export function WeChatPublishModal(props: Props) {
     }
   }, [open, imageSrcs])
 
-  // 编辑器可以不选主题，但公众号导出必须有一套样式 —— 微信里没有样式就是一坨裸
-  // HTML。所以无主题时退回只带排版底座、不带任何装饰的默认主题。
-  const theme = useMemo(() => findTheme(themeId, themes) ?? PLAIN_THEME, [themeId, themes])
-  // 带结构增强的主题走组件渲染管线（生成封面/章节头/目录），其余走 CSS 管线。
-  const isLayout = theme ? themeHasStructure(theme) : false
-
-  // Layout themes take the cover title from the document's H1 or the chapter
-  // title; the CSS pipeline likewise renders the body as-is — 正文标题不重复注入。
-  const docForExport = useMemo(() => {
-    if (!doc) return null
-    if (isLayout) return doc
-    return buildDocWithHeader(doc, authorName)
-  }, [doc, isLayout, authorName])
-
-  /**
-   * Render with the selected pipeline. `resolveImage` differs between the
-   * preview (data URLs, so images are visible) and the draft (original srcs,
-   * which the MP API upload step rewrites to mmbiz URLs), so it is a parameter.
-   */
+  // The preview, clipboard and draft share the body renderer. Only image URLs differ.
   const buildHtml = useCallback(
     (resolveImage: (src: string) => string): string => {
-      if (!docForExport || !theme) return ''
-      if (isLayout) {
-        return buildLayoutHtml(docForExport as Record<string, unknown>, {
-          themeId,
-          title: publishTitle,
-          styleOverrides,
-          resolveImage,
-          mermaidPngs,
-        }).html
-      }
-      return exportWechatHtmlFromJson(docForExport as Record<string, unknown>, theme, styleOverrides, {
+      if (!doc) return ''
+      return exportWechatHtmlFromJson(doc, theme, styleOverrides, {
         resolveImage,
         mermaidPngs,
       })
     },
-    [docForExport, isLayout, theme, themeId, publishTitle, styleOverrides, mermaidPngs],
+    [doc, theme, styleOverrides, mermaidPngs],
   )
 
-  const rendered = useScheduledValue(() => {
-    if (!open || !docForExport || !theme) return { html: '', summary: null };
-    const resolveImage = (src: string) => imageData[src] || mermaidImageData[src] || src;
-    if (isLayout) {
-      const result = buildLayoutHtml(docForExport as Record<string, unknown>, { themeId, title: publishTitle, styleOverrides, mermaidPngs, resolveImage });
-      return { html: result.html, summary: planSummary(result.plan) };
-    }
-    return { html: buildHtml(resolveImage), summary: null };
-  }, [open, docForExport, theme, isLayout, themeId, publishTitle, styleOverrides, mermaidPngs, imageData, mermaidImageData, buildHtml], { html: '', summary: null });
-  const { html, summary } = rendered.value;
+  const rendered = useScheduledValue(
+    () => open ? buildHtml(src => imageData[src] || mermaidImageData[src] || src) : '',
+    [open, imageData, mermaidImageData, buildHtml],
+    '',
+  )
+  const html = rendered.value
   const previewPending = parsed.pending || rendered.pending;
 
-  const previewDoc = useMemo(() => previewShell(html), [html])
+  const emptyText = t('wechatPublish.previewEmpty')
+  const previewDoc = useMemo(() => weChatPreviewDocument(html, {
+    title: publishTitle.trim(), author: authorName.trim(), account: accountName, previewTime, comments: openComment, emptyText,
+  }), [html, publishTitle, authorName, accountName, previewTime, openComment, emptyText])
 
   if (!open) return null
 
   const handleCopy = async () => {
-    if (previewPending || parsed.error || rendered.error) return;
+    if (!html || previewPending || parsed.error || rendered.error) return;
     setError('')
     setStatus('')
     try {
@@ -624,10 +477,17 @@ export function WeChatPublishModal(props: Props) {
     if (publishing) return
     if (previewPending || parsed.error || rendered.error) { setError('请等待预览生成完成'); return }
     if (!html.trim()) { setError(t('wechatPublish.noContent')); return }
-    if (!publishTitle.trim()) { setError(t('wechatPublish.titleRequired')); return }
+    if (!publishTitle.trim()) { setCompactPane('settings'); setError(t('wechatPublish.titleRequired')); return }
     // Narrowed once here so the draft payload below doesn't repeat the guard.
     const articleTitle = publishTitle.trim()
-    if (!coverImage.trim()) { setError(t('wechatPublish.coverRequired')); return }
+    if (!coverImage.trim()) { setCompactPane('settings'); setError(t('wechatPublish.coverRequired')); return }
+    if (!coverCrops.length) { setCompactPane('settings'); setError(t('wechatPublish.coverReadFailed')); return }
+    const time = new Date(scheduledAt)
+    if (schedule && (!Number.isFinite(time.getTime()) || time.getTime() <= Date.now())) {
+      setCompactPane('settings')
+      setError('请选择未来的发表时间')
+      return
+    }
 
     setPublishing(true)
     setError('')
@@ -637,6 +497,7 @@ export function WeChatPublishModal(props: Props) {
       // 1. 检查配置
       const config = await publishingApi.getWeChatMPConfig()
       if (!config.secret_configured) {
+        setCompactPane('settings')
         setError(t('wechatPublish.configMissing'))
         return
       }
@@ -646,11 +507,9 @@ export function WeChatPublishModal(props: Props) {
       //    base64，再把微信不支持的 webp/bmp/svg 等重编码为 jpg/png，避免
       //    40113 unsupported file type），上传换取永久 media_id。
       let thumbMediaID = ''
-      let thumbURL = ''
       let thumbDataURL = ''
       if (coverMediaID) {
         thumbMediaID = coverMediaID
-        thumbURL = coverImage.trim()
       } else {
         let coverDataURL = coverImage.trim()
         if (!/^data:image\//i.test(coverDataURL)) {
@@ -692,7 +551,7 @@ export function WeChatPublishModal(props: Props) {
         )),
       )
 
-      const result = await publishingApi.createWeChatMPDraft({
+      const payload: WeChatMPDraftInput = {
         title: articleTitle,
         author: authorName.trim(),
         content: buildHtml((src) => src),
@@ -701,13 +560,22 @@ export function WeChatPublishModal(props: Props) {
         digest: digest.trim() || Array.from(articleTitle).slice(0, 54).join(''),
         thumb_media_id: thumbMediaID,
         thumb_data_url: thumbDataURL,
-        thumb_url: thumbURL,
-        cover_crop_ratios: ratiosForCoverMode(coverMode),
+        cover_rotation: coverRotation,
+        cover_crops: coverCrops,
         need_open_comment: openComment,
         only_fans_can_comment: openComment && onlyFansCanComment,
         images,
-      })
+      }
 
+      if (schedule) {
+        const plan = await publishingApi.schedulePublication(payload, time.toISOString())
+        setLastPublication(plan)
+        setSchedule(false)
+        setScheduledAt('')
+        setStatus(`已安排定时发表 · ${new Date(plan.at).toLocaleString('zh-CN', { hour12: false })}`)
+        return
+      }
+      const result = await publishingApi.createWeChatMPDraft(payload)
       setStatus(
         result.failed_images > 0
           ? t('wechatPublish.draftFailedImages', { message: result.message, n: result.failed_images })
@@ -720,6 +588,14 @@ export function WeChatPublishModal(props: Props) {
     }
   }
 
+  const themeStyle = getWeChatThemeStyle(theme, styleOverrides)
+  // 主题自带默认记号（清绿分节=01，暖墨随笔=///），面板里可以改成另一种或关掉。
+  const sectionMark = styleOverrides.sectionMark ?? theme.sectionMark ?? 'none'
+  const markOptions = [
+    ['none', t('wechatPublish.sectionMarkNone')],
+    ['number', t('wechatPublish.sectionMarkNumber')],
+    ['slash', t('wechatPublish.sectionMarkSlash')],
+  ] as const
   const rangeFields = [
     ['fontSize', t('wechatPublish.fieldFontSize'), 'px', 13, 20, 1],
     ['lineHeight', t('wechatPublish.fieldLineHeight'), '', 1.4, 2.4, 0.1],
@@ -729,163 +605,155 @@ export function WeChatPublishModal(props: Props) {
     ['contentPadding', t('wechatPublish.fieldContentPadding'), 'px', 0, 32, 1],
   ] as const
 
-  const getStyleValue = (key: (typeof rangeFields)[number][0]): number => {
-    const override = styleOverrides[key]
-    if (override !== undefined) return override
-    const layoutTokens = theme?.layout
-    if (layoutTokens) {
-      if (key === 'fontSize') return layoutTokens.typography.bodySize
-      if (key === 'lineHeight') return layoutTokens.typography.bodyLineHeight
-      if (key === 'letterSpacing') return layoutTokens.typography.letterSpacing
-      if (key === 'paragraphSpacing') return layoutTokens.shape.paragraphGap / layoutTokens.typography.bodySize
-      if (key === 'contentPadding') return layoutTokens.shape.pagePadding
-    }
-    if (key === 'fontSize') return 16
-    if (key === 'lineHeight') return 1.9
-    if (key === 'letterSpacing') return 0.5
-    if (key === 'paragraphSpacing') return 0.6
-    if (key === 'headingScale') return 1
-    return 2
-  }
-
+  const previewError = parsed.error || rendered.error
+  const previewBusy = previewPending || !!previewError
 
   return (
     <section className="wechatPublishWorkspace" aria-label={t('wechatPublish.ariaLabel')}>
-      <div className="wechatPublishBody">
-        <section className="wechatArticleSourcePane" aria-label={t('wechatPublish.sourcePaneTitle')}>
-          <div className="wechatPaneHeader">
-            <span>{t('wechatPublish.sourcePaneTitle')}</span>
-            <span className="wechatPaneHint">{t('wechatPublish.sourcePaneHint')}</span>
-          </div>
+      {props.publishActionTarget && createPortal(
+        <>
+          {props.headerAction}
+          <button type="button" className="lbBtn primary wechatPublishPrimary" onClick={() => void handlePublishToWeChat()} disabled={publishing || imgLoading || previewBusy}>
+            {publishing ? <Loader2 size={15} className="wechatSpin" /> : <Send size={15} />}
+            {publishing ? t('wechatPublish.publishing') : schedule ? '安排定时发表' : t('wechatPublish.publish')}
+          </button>
+        </>,
+        props.publishActionTarget,
+      )}
+      <div className="wechatCompactNav" role="group" aria-label={t('wechatPublish.workspacePanes')}>
+        <button type="button" aria-pressed={compactPane === 'source'} onClick={() => setCompactPane('source')}>{t('wechatPublish.sourcePaneTitle')}</button>
+        <button type="button" aria-pressed={compactPane === 'preview'} onClick={() => setCompactPane('preview')}>{t('wechatPublish.previewTitle')}</button>
+        <button type="button" aria-pressed={compactPane === 'settings'} onClick={() => setCompactPane('settings')}>{t('wechatPublish.settingsTitle')}</button>
+      </div>
+      <div className="wechatPublishBody" data-compact-pane={compactPane}>
+        <section className="wechatArticleSourcePane" data-pane="source" aria-label={t('wechatPublish.sourcePaneTitle')}>
+          <MarkdownToolbar target={articleSource} value={articleText} onChange={setArticleText} />
           <textarea
             className="wechatArticleSource"
+            ref={articleSource}
             value={articleText}
-            onChange={(event) => {
-              const value = event.target.value
-              setArticleText(value)
-            }}
+            onChange={(event) => setArticleText(event.target.value)}
             spellCheck={false}
             aria-label={t('wechatPublish.sourceAria')}
             placeholder={t('wechatPublish.sourcePlaceholder')}
           />
         </section>
 
-        <section className="wechatPublishPreview" aria-label={t('wechatPublish.previewTitle')}>
-          <div className="wechatPreviewBar">
-            <div className="wechatPreviewBarInfo">
-              <span>{t('wechatPublish.previewTitle')}</span>
-              <span className="wechatPreviewTheme">{theme?.name ?? ''}</span>
+
+        <section className="wechatPublishPreview" data-pane="preview" aria-label={t('wechatPublish.previewTitle')}>
+          <div className="wechatPaneHeader wechatPreviewBar">
+            <span className="wechatPreviewHeading">{t('wechatPublish.previewTitle')}</span>
+            <div className="wechatPreviewDevices" role="group" aria-label={t('wechatPublish.previewDevices')}>
+              <button type="button" aria-pressed={previewDevice === 'mobile'} onClick={() => setPreviewDevice('mobile')}><Smartphone size={14} />{t('wechatPublish.previewMobile')}</button>
+              <button type="button" aria-pressed={previewDevice === 'desktop'} onClick={() => setPreviewDevice('desktop')}><Monitor size={15} />{t('wechatPublish.previewDesktop')}</button>
             </div>
-            <div className="wechatPreviewActions">
-              <button type="button" className="lbBtn" disabled={previewPending || !!parsed.error || !!rendered.error} onClick={() => void handleCopy()}>
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-                {copied ? t('wechatPublish.copied') : t('wechatPublish.copyHtml')}
-              </button>
-              <button type="button" className="lbBtn primary" onClick={() => void handlePublishToWeChat()} disabled={publishing || imgLoading || previewPending || !!parsed.error || !!rendered.error}>
-                {publishing ? <Loader2 size={14} className="wechatSpin" /> : <Send size={14} />}
-                {publishing ? t('wechatPublish.publishing') : t('wechatPublish.publish')}
-              </button>
-            </div>
+            <ThemePicker />
+            <button type="button" className="publisherUtility wechatPreviewCopy" disabled={!html || previewBusy} onClick={() => void handleCopy()}>
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+              {copied ? t('wechatPublish.copied') : t('wechatPublish.copyHtml')}
+            </button>
           </div>
-          <div className="wechatPhoneFrame">
-            <iframe className="wechatPhoneScreen" title={t('wechatPublish.previewFrameTitle')} srcDoc={previewDoc} />
+          <div className="wechatPreviewViewport" ref={previewViewport} data-device={previewDevice} aria-busy={previewPending}>
+            <div className="wechatPreviewFrame" style={{ width: deviceWidth * previewScale }}>
+              <iframe className="wechatPreviewScreen" title={t('wechatPublish.previewFrameTitle')} srcDoc={previewDoc}
+                style={{ width: deviceWidth, height: `${100 / previewScale}%`, transform: `scale(${previewScale})` }} />
+            </div>
           </div>
         </section>
 
-        <aside className="wechatPublishSettings" aria-label={t('wechatPublish.settingsTitle')}>
+        <aside className="wechatPublishSettings" data-pane="settings" aria-label={t('wechatPublish.settingsTitle')}>
           <div className="wechatPaneHeader">
             <span><SlidersHorizontal size={14} /> {t('wechatPublish.settingsTitle')}</span>
-            <span className="wechatPaneHint">{t('wechatPublish.settingsHint')}</span>
+            {props.settingsAction}
           </div>
 
-          {/* 封面与摘要卡片：公众号后台同款视觉，卡片即表单、所见即所得。 */}
-          <CoverDigestCard
-            title={publishTitle}
-            onTitleChange={setPublishTitle}
-            author={authorName}
-            digest={digest}
-            coverImage={coverImage}
-            coverMediaID={coverMediaID}
-            coverMode={coverMode}
-            openComment={openComment}
-            onlyFansCanComment={onlyFansCanComment}
-            onChangeAuthor={setAuthorName}
-            onChangeDigest={setDigest}
-            onChangeMode={setCoverMode}
-            onToggleComment={setOpenComment}
-            onToggleFansOnly={setOnlyFansCanComment}
-            onPickLocal={() => setCoverPickerOpen(true)}
-            onPickMaterial={() => setMaterialPickerOpen(true)}
-            onRemoveCover={() => { setCoverImage(''); setCoverMediaID('') }}
-          />
+          <div className="wechatPublishSettingsBody">
+            {/* 封面与摘要卡片：公众号后台同款视觉，卡片即表单、所见即所得。 */}
+            <CoverDigestCard
+              title={publishTitle}
+              onTitleChange={setPublishTitle}
+              author={authorName}
+              authors={savedAuthors}
+              digest={digest}
+              coverImage={coverImage}
+              coverRatio={coverRatio}
+              crops={coverCrops}
+              coverAspect={orientedCover && orientedCover.width / orientedCover.height}
+              coverRotation={coverRotation}
+              coverReadError={coverSize?.width === 0}
+              openComment={openComment}
+              onlyFansCanComment={onlyFansCanComment}
+              onChangeAuthor={setAuthorName}
+              onChangeDigest={setDigest}
+              onToggleComment={setOpenComment}
+              onToggleFansOnly={setOnlyFansCanComment}
+              onChooseCover={() => setCoverPickerOpen(true)}
+              onRemoveCover={() => chooseCover({ src: '', mediaID: '', ratio: coverRatio, framing: {}, rotation: 0 })}
+            />
 
-          <ImageLibraryPicker
-            open={coverPickerOpen}
-            onClose={() => setCoverPickerOpen(false)}
-            onPick={(asset) => { setCoverImage(asset.file_url); setCoverMediaID('') }}
-          />
+            {coverPickerOpen && (
+              <WeChatCoverPicker current={{ src: coverImage, mediaID: coverMediaID, ratio: coverRatio, framing: coverFraming, rotation: coverRotation }}
+                articleImages={articleImages}
+                onClose={() => setCoverPickerOpen(false)} onPick={chooseCover} />
+            )}
 
-          <WeChatMaterialPicker
-            open={materialPickerOpen}
-            onClose={() => setMaterialPickerOpen(false)}
-            onPick={(material) => {
-              // 素材的 mmbiz URL 可直接用于预览；media_id 走 thumb_media_id 通道。
-              setCoverImage(material.url)
-              setCoverMediaID(material.media_id)
-            }}
-          />
+            {imageSrcs.length > 0 && (
+              <div className="wechatImageNote">
+                <ImageIcon size={14} />
+                <span>
+                  {imgLoading
+                    ? t('wechatPublish.preparingImages', { n: imageSrcs.length })
+                    : imageErrors.length > 0
+                      ? t('wechatPublish.brokenImages', { n: imageErrors.length })
+                      : t('wechatPublish.imagesWillUpload', { n: imageSrcs.length })}
+                </span>
+              </div>
+            )}
 
-          {imageSrcs.length > 0 && (
-            <div className="wechatImageNote">
-              <ImageIcon size={14} />
-              <span>
-                {imgLoading
-                  ? t('wechatPublish.preparingImages', { n: imageSrcs.length })
-                  : imageErrors.length > 0
-                    ? t('wechatPublish.brokenImages', { n: imageErrors.length })
-                    : t('wechatPublish.imagesWillUpload', { n: imageSrcs.length })}
-              </span>
-            </div>
-          )}
-
-          {summary && (
-            <div className="wechatPlanChips">
-              <span className="wechatPlanChip">{t('wechatPublish.chaptersChip', { n: summary.chapters })}</span>
-              {summary.hasToc && <span className="wechatPlanChip">{t('wechatPublish.tocChip')}</span>}
-              {summary.quotes > 0 && <span className="wechatPlanChip">{t('wechatPublish.quotesChip', { n: summary.quotes })}</span>}
-            </div>
-          )}
-
-          <p className="wechatThemeDesc">{theme ? `${theme.name} · ${theme.description}` : ''}</p>
-
-          <div className="wechatStyleSection">
-            <div className="wechatThemeSectionLabel">{t('wechatPublish.styleSectionLabel')}</div>
-            {rangeFields.map(([key, label, unit, min, max, step]) => {
-              const value = getStyleValue(key)
-              return (
-                <label className="wechatRangeField" key={key}>
-                  <span>{label} <b>{key === 'lineHeight' || key === 'headingScale' ? value.toFixed(2) : value}{unit}</b></span>
-                  <input
-                    type="range"
-                    min={min}
-                    max={max}
-                    step={step}
-                    value={value}
-                    onChange={(event) => setStyleOverrides((current) => ({ ...current, [key]: Number(event.target.value) }))}
-                  />
-                </label>
-              )
-            })}
+            <WeChatPublishSchedule scheduled={schedule} at={scheduledAt} onScheduled={setSchedule} onTime={setScheduledAt}
+              newest={lastPublication} disabled={publishing} />
+            <section className="wechatStyleSection" aria-label={t('wechatPublish.styleSectionLabel')}>
+              <h2>{t('wechatPublish.styleSectionLabel')}</h2>
+              <p className="wechatThemeDesc">{t('wechatPublish.themeInToolbarHint')}</p>
+              <div className="wechatStyleGrid">
+                {rangeFields.map(([key, label, unit, min, max, step]) => {
+                  const value = themeStyle[key]
+                return (
+                  <label className="wechatRangeField" key={key}>
+                    <span>{label} <b>{key === 'lineHeight' || key === 'headingScale' ? value.toFixed(2) : value}{unit}</b></span>
+                    <input
+                      type="range"
+                      min={min}
+                      max={max}
+                      step={step}
+                      value={value}
+                      onChange={(event) => setStyleOverrides((current) => ({ ...current, [key]: Number(event.target.value) }))}
+                    />
+                  </label>
+                )
+                })}
+              </div>
+              <div className="wechatMarkField">
+                <span>{t('wechatPublish.sectionMarkLabel')}</span>
+                <div className="wechatMarkOptions" role="group" aria-label={t('wechatPublish.sectionMarkLabel')}>
+                  {markOptions.map(([mark, label]) => (
+                    <button key={mark} type="button" aria-pressed={sectionMark === mark}
+                      onClick={() => setStyleOverrides(current => ({ ...current, sectionMark: mark }))}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
           </div>
         </aside>
       </div>
 
-      {(status || error) && (
+      {(status || error || previewError) && (
         <div className="wechatPublishMsg">
-          {previewPending && <p role="status">正在更新预览…</p>}
-          {(parsed.error || rendered.error) && <p role="alert" className="settingsErr">{parsed.error || rendered.error}</p>}
-          {status && <div className="settingsOk">{status}</div>}
-          {error && <div className="settingsErr">{error}</div>}
+          {previewError && <p role="alert" className="settingsErr">{previewError}</p>}
+          {status && <div role="status" className="settingsOk">{status}</div>}
+          {error && <div role="alert" className="settingsErr">{error}</div>}
         </div>
       )}
     </section>

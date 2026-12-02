@@ -6,8 +6,7 @@
  *   1. Walk ProseMirror JSON → structural HTML (semantic tags + pm-* class
  *      hooks, almost no inline styles).
  *   2. Code blocks → lowlight syntax highlighting (hljs-* class spans).
- *   3. Concatenate theme CSS — the editor's own theme, scoped to `#nice-export`,
- *      plus the publishing panel's fine-tuning overrides.
+ *   3. Scope the Official Account theme and publishing overrides to the body.
  *   4. juice.inlineContent() → fold every CSS rule into inline style attributes,
  *      converting ::before/::after decorations into real nodes.
  *   5. normalizeWechatHtmlFragment() → strip class/id, div→section, drop styles
@@ -20,7 +19,6 @@
  * swap local (/localimg/...) image srcs for uploaded mmbiz URLs or data URLs.
  */
 
-import type { Editor } from '@tiptap/react'
 import juice from 'juice'
 import { createLowlight } from 'lowlight'
 import javascript from 'highlight.js/lib/languages/javascript'
@@ -35,8 +33,9 @@ import c from 'highlight.js/lib/languages/c'
 import typescript from 'highlight.js/lib/languages/typescript'
 import markdown from 'highlight.js/lib/languages/markdown'
 import sql from 'highlight.js/lib/languages/sql'
-import { buildExportThemeCss, type EditorTheme } from '../editor-themes'
-import { buildOverrideCss, type WeChatStyleOverrides } from '../editor-themes/overrides'
+import type { WeChatStyleOverrides } from '../editor-themes/overrides'
+import { buildWeChatThemeCss, type WeChatSectionMark, type WeChatTheme } from './wechat-themes'
+import { parseStory, STORY_LANGUAGE, type WeChatStory } from './wechat-story'
 import { normalizeWechatHtmlFragment } from './wechat-html-compliance'
 import { isMermaidLanguage, mermaidImageSrc } from '../mermaid-inline'
 import type { MermaidPng } from '../mermaid-render'
@@ -96,33 +95,99 @@ interface RenderContext {
   resolveImage?: ImageResolver
   /** 预先位图化的 mermaid 图表，按源码索引；渲染是同步的，只能先备好。 */
   mermaidPngs?: Map<string, MermaidPng>
-  /** 全文的 H2 列表。目录条目要等全文扫完才知道，所以渲染前先扫一遍。 */
+  primaryHeadingLevel?: number
   tocEntries?: TocEntry[]
+  /** 一级标题前的章节记号（`01` / `///`），由主题或发布面板决定。 */
+  sectionMark?: WeChatSectionMark
+  sectionAccent?: string
+  sectionDivider?: string
+  /** 章节序号累加器，按渲染顺序自增。 */
+  sectionNumber?: { value: number }
 }
 
+const SECTION_MARK_GAP = 11
+const DEFAULT_SECTION_DIVIDER = '#dcdfe3'
+
 /**
- * Generate WeChat-compatible HTML from a ProseMirror document (the tiptap
- * `doc`, not the StoredEditorContent wrapper). Primary export entry point.
+ * 一级标题的章节记号。
  *
- * The theme is passed in rather than looked up: themes live on disk now, so the
- * caller (which already has the loaded list) owns the lookup.
+ * 公众号会丢掉 `::before`，也会过滤 `counter()`，所以记号必须在导出时就写成真实节点。
+ * 用 flex 排一行：记号 / 1px 竖线 / 标题。竖线由标题那一格的 `border-left` 画出来 ——
+ * 它自然跟着文字行高走，不用给一个写死的高度，多行标题也不会断掉。
  */
+function sectionMarkHtml(mark: Exclude<WeChatSectionMark, 'none'>, index: number, accent: string): string {
+  const badge = mark === 'number'
+    ? String(index).padStart(2, '0')
+    : '///'
+  // `///` 的字重已经拉满，再加一层同色投影把笔画加粗一点 —— 参考文章里的斜线比系统
+  // 字体的斜杠更厚。微信若丢掉 text-shadow，退化成普通斜杠，排版不会散。
+  const badgeStyle = mark === 'number'
+    ? `flex:none;margin-right:${SECTION_MARK_GAP}px;color:${accent};font-size:0.8em;font-weight:800;letter-spacing:0.5px;`
+    : `flex:none;margin-right:${SECTION_MARK_GAP}px;color:${accent};font-size:0.95em;font-weight:800;text-shadow:0.5px 0 0 currentColor;`
+  return `<span style="${badgeStyle}">${badge}</span>`
+}
+
+function firstBodyBlock(content: PMNode[]): number {
+  return content.findIndex(node => node.type !== 'paragraph' || (Array.isArray(node.content) && node.content.length > 0))
+}
+
+function headingLevel(node: PMNode): number {
+  return Number((node.attrs as PMNode | undefined)?.level) || 1
+}
+
+function normalizeTitle(text: string): string {
+  return text.normalize('NFC').trim().replace(/\s+/gu, ' ')
+}
+
+export function leadingWeChatTitle(doc: PMNode): string {
+  const content = (doc.content as PMNode[] | undefined) ?? []
+  const first = content[firstBodyBlock(content)]
+  return first?.type === 'heading' && headingLevel(first) === 1 ? normalizeTitle(extractText(first)) : ''
+}
+
+/** 文首一级标题：行首允许空行，`#` 后必须有空格，标题后可以带收尾的 `#`。 */
+const LEADING_H1 = /^(?:[ \t]*\r?\n)*#[ \t]+(.+?)[ \t]*#*[ \t]*(?:\r?\n|$)/u
+
+/**
+ * 把「文首的 `# 标题`」从 Markdown 里摘出来。
+ *
+ * 公众号文章的标题由发布接口单独提交，正文里再出现一次就成了重复的大标题。作者习惯
+ * 在文档第一行写一级标题，所以开面板时先认出来：标题填进发布设置，正文里删掉这一行。
+ * 只认第一块内容，代码块或正文中间的一级标题一概不动。
+ */
+export function splitLeadingTitle(source: string): { title: string; body: string } | null {
+  const match = LEADING_H1.exec(source)
+  if (!match) return null
+  const title = normalizeTitle(match[1])
+  if (!title) return null
+  return { title, body: source.slice(match[0].length).replace(/^(?:[ \t]*\r?\n)+/u, '') }
+}
+
+/** Generate inline-styled Official Account body HTML from ProseMirror JSON. */
 export function exportWechatHtmlFromJson(
   doc: Record<string, unknown>,
-  theme: EditorTheme,
+  theme: Pick<WeChatTheme, 'css' | 'accent' | 'style' | 'sectionMark' | 'sectionDivider'>,
   styleOverrides?: WeChatStyleOverrides,
   ctx: RenderContext = {},
 ): string {
-  // 主题是编辑器那一套：同一份 CSS，这里换个作用域（#nice-export）再交给 juice 内联。
-  const mergedCss = [buildExportThemeCss(theme), buildOverrideCss(theme, styleOverrides)]
-    .filter((css) => css.length > 0)
-    .join('\n')
+  const content = (doc.content as PMNode[] | undefined) ?? []
+  if (firstBodyBlock(content) === -1) return ''
+  // 发布面板的「章节记号」优先于主题默认值；两者都没有就不加记号。
+  const sectionMark = styleOverrides?.sectionMark ?? theme.sectionMark ?? 'none'
+  const body = generateStructuralHtml(content, {
+    ...ctx,
+    sectionMark,
+    sectionAccent: styleOverrides?.accentColor || theme.accent || '#53647b',
+    sectionDivider: theme.sectionDivider || DEFAULT_SECTION_DIVIDER,
+    sectionNumber: { value: 0 },
+  })
+  if (!body) return ''
 
   // Each top-level block is wrapped in a <section> — WeChat treats these as
   // individually editable "cards", preserving block separation on paste.
-  const structuralHtml = `<section id="nice-export" style="background-color:#ffffff;color:#333333;color-scheme:only light;max-width:750px;margin:0 auto;padding:0 2px;box-sizing:border-box;">${generateStructuralHtml(doc, ctx)}</section>`
+  const structuralHtml = `<section id="nice-export">${body}</section>`
 
-  const inlinedHtml = juice.inlineContent(structuralHtml, mergedCss, {
+  const inlinedHtml = juice.inlineContent(structuralHtml, buildWeChatThemeCss(theme, styleOverrides), {
     inlinePseudoElements: true,
     preserveImportant: true,
     removeStyleTags: true,
@@ -131,46 +196,31 @@ export function exportWechatHtmlFromJson(
   return normalizeWechatHtmlFragment(inlinedHtml)
 }
 
-/** Convenience wrapper: export directly from a tiptap Editor instance. */
-export function exportWechatHtml(
-  editor: Editor,
-  theme: EditorTheme,
-  styleOverrides?: WeChatStyleOverrides,
-  ctx: RenderContext = {},
-): string {
-  const doc = editor.getJSON() as Record<string, unknown>
-  return exportWechatHtmlFromJson(doc, theme, styleOverrides, ctx)
+function weChatHeadingLevel(node: PMNode, primaryHeadingLevel: number): 1 | 2 {
+  return headingLevel(node) <= primaryHeadingLevel ? 1 : 2
 }
 
-function generateStructuralHtml(doc: Record<string, unknown>, ctx: RenderContext): string {
+function generateStructuralHtml(content: PMNode[], ctx: RenderContext): string {
   const parts: string[] = []
-  const content = doc.content as PMNode[] | undefined
-  if (!content) return ''
-
-  // 目录条目要等全文扫完才算得出来，所以先扫一遍再逐块渲染。
-  const scoped: RenderContext = { ...ctx, tocEntries: tocEntriesFromDoc(content) }
+  const shallowest = content.reduce((level, node) => node.type === 'heading' ? Math.min(level, headingLevel(node)) : level, Infinity)
+  const primaryHeadingLevel = Number.isFinite(shallowest) ? shallowest : 1
+  const scoped: RenderContext = { ...ctx, primaryHeadingLevel, tocEntries: tocEntriesFromDoc(content, primaryHeadingLevel) }
 
   for (const [index, node] of content.entries()) {
     const rendered = renderNode(node, scoped)
     if (!rendered) continue
-    parts.push(`<section class="${getTopLevelBlockClasses(node, index)}">${rendered}</section>`)
+    parts.push(`<section class="${getTopLevelBlockClasses(node, index, primaryHeadingLevel)}">${rendered}</section>`)
   }
 
   return parts.join('\n')
 }
 
-/**
- * 文档顶层的 H2 → 目录条目。
- *
- * 条目口径与 `lib/toc.ts`、组件管线一致：**只收 H2**（一个 H2 = 一个章节）。
- * 标签是纯文本 —— 与组件管线的 `tocNumbered` 一样；公众号会把锚点过滤掉，链接点了不动，
- * 所以不传 `href`，`tocHtml` 会渲染成 `<span class="pm-toc-link">`，主题照样命中。
- */
-function tocEntriesFromDoc(content: PMNode[]): TocEntry[] {
+/** 目录按公众号正文的一级标题生成。 */
+function tocEntriesFromDoc(content: PMNode[], primaryHeadingLevel: number): TocEntry[] {
   const entries: TocEntry[] = []
   for (const node of content) {
     if (node.type !== 'heading') continue
-    if (Number((node.attrs as PMNode | undefined)?.level) !== 2) continue
+    if (weChatHeadingLevel(node, primaryHeadingLevel) !== 1) continue
     const text = extractText(node).trim()
     if (!text) continue
     entries.push({ label: escapeTocLabel(text) })
@@ -178,42 +228,59 @@ function tocEntriesFromDoc(content: PMNode[]): TocEntry[] {
   return entries
 }
 
-function getTopLevelBlockClasses(node: PMNode, index: number): string {
+function getTopLevelBlockClasses(node: PMNode, index: number, primaryHeadingLevel: number): string {
   const type = node.type as string
   // 目录块不是可读段落：`pm-readable-block` 会让主题给正文的底边线、首行缩进套到目录上
   // （编辑器侧同样放走它，见 ThemeBlockClassesExtension）。
   if (type === 'paragraph' && isTocMarker(extractText(node))) return 'pm-block pm-toc-block'
   return blockClasses({
     type,
-    level: type === 'heading' ? ((node.attrs as PMNode)?.level as number) || 1 : undefined,
+    level: type === 'heading' ? weChatHeadingLevel(node, primaryHeadingLevel) : undefined,
     hasText: type === 'paragraph' ? hasTextContent(node) : false,
     index,
     multiline: type === 'paragraph' ? hasLineBreak(node) : false,
   })
 }
 
-function renderBlockStyle(attrs: PMNode | undefined): string {
-  const styleParts: string[] = []
+function blockStyleRules(attrs: PMNode | undefined): string[] {
+  const rules: string[] = []
   const textAlign = attrs?.textAlign as string | undefined
 
   if (textAlign && textAlign !== 'left' && ['center', 'right', 'justify'].includes(textAlign)) {
-    styleParts.push(`text-align:${textAlign}`)
+    rules.push(`text-align:${textAlign}`)
   }
   // 刻意不导出 text-indent：微信移动端阅读不需要段首缩进，编辑器侧的段落缩进
   // （indent 属性）在公众号里一律丢弃；块首的全角空格缩进由 renderInlineHtml 剥掉。
   // 主题自己声明的 text-indent（如定制中文、学术文）走主题 CSS，不受这里影响。
+  return rules
+}
 
-  return styleParts.length > 0 ? ` style="${styleParts.join(';')}"` : ''
+function renderBlockStyle(attrs: PMNode | undefined): string {
+  const rules = blockStyleRules(attrs)
+  return rules.length > 0 ? ` style="${rules.join(';')}"` : ''
 }
 
 function renderNode(node: PMNode, ctx: RenderContext): string {
   const type = node.type as string
 
   if (type === 'heading') {
-    const level = ((node.attrs as PMNode)?.level as number) || 1
-    const hTag = level <= 3 ? `h${level}` : 'h3'
-    const styleAttr = renderBlockStyle(node.attrs as PMNode | undefined)
-    return `<${hTag}${styleAttr}>${renderInlineHtml(node, ctx)}</${hTag}>`
+    const level = weChatHeadingLevel(node, ctx.primaryHeadingLevel ?? 1)
+    const inner = renderInlineHtml(node, ctx)
+    const attrs = node.attrs as PMNode | undefined
+
+    // 章节标题（公众号正文的一级标题）：`01 │ 标题`。序号按渲染顺序累加，正文里
+    // 出现几节就编到几号；没有主题记号时走下面的普通分支。
+    if (level === 1 && ctx.sectionMark && ctx.sectionMark !== 'none' && ctx.sectionNumber) {
+      const index = (ctx.sectionNumber.value += 1)
+      const rules = ['display:flex', 'align-items:center', ...blockStyleRules(attrs)]
+      const divider = ctx.sectionDivider || DEFAULT_SECTION_DIVIDER
+      return `<h1 style="${rules.join(';')}">${sectionMarkHtml(ctx.sectionMark, index, ctx.sectionAccent || '#53647b')}` +
+        `<span style="flex:1;min-width:0;border-left:1px solid ${divider};padding-left:${SECTION_MARK_GAP}px;">${inner}</span></h1>`
+    }
+
+    const hTag = `h${level}`
+    const styleAttr = renderBlockStyle(attrs)
+    return `<${hTag}${styleAttr}>${inner}</${hTag}>`
   }
 
   if (type === 'paragraph') {
@@ -252,6 +319,10 @@ function renderNode(node: PMNode, ctx: RenderContext): string {
   if (type === 'codeBlock') {
     const language = ((node.attrs as PMNode)?.language as string) || undefined
     const code = extractText(node)
+    if (language === STORY_LANGUAGE) {
+      const story = parseStory(code)
+      if (story) return renderStory(story, ctx)
+    }
     // mermaid 走图片：公众号编辑器不认 SVG，也不会执行脚本。src 和普通图片一样
     // 交给 resolveImage（预览换 data URL，草稿由后端上传后改写）。没预扫到
     // （渲染失败）就退回代码块，源码总比空白好。
@@ -509,6 +580,18 @@ function hastToHtml(tree: {
     return tree.children.map((c) => hastToHtml(c as Parameters<typeof hastToHtml>[0])).join('')
   }
   return ''
+}
+
+function renderStory(story: WeChatStory, ctx: RenderContext): string {
+  const sideBySide = story.layout.endsWith('left')
+  const columnStyle = sideBySide ? 'width:48%;min-width:0;' : ''
+  const paragraphs = story.text.trim().split(/\n\s*\n/).map(paragraph =>
+    `<p>${escapeHtml(paragraph).replace(/\r?\n/g, '<br>')}</p>`).join('')
+  const src = ctx.resolveImage?.(story.src) ?? story.src
+  const text = `<section style="${columnStyle}overflow-wrap:break-word;">${paragraphs}</section>`
+  const image = `<section style="${columnStyle}text-align:center;"><img src="${escapeHtml(src)}" alt="${escapeHtml(story.alt)}" style="display:block;width:100%;height:auto;"/></section>`
+  const placement = sideBySide ? 'display:flex;align-items:center;justify-content:space-between;' : ''
+  return `<section style="margin:1em 0;${placement}">${story.layout.startsWith('image') ? image + text : text + image}</section>`
 }
 
 function escapeHtml(text: string): string {
