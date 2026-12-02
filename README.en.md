@@ -4,24 +4,25 @@
 
 A BigLazyCat Writer plugin for formatting Markdown, designing covers, and sending articles to WeChat as drafts or scheduled publications.
 
-Requires BigLazyCat Writer **0.4.5 or newer** (plugin API 1, revision 3). The account must be WeChat-verified, with the egress IP on the allowlist.
+Requires BigLazyCat Writer **0.4.18 or newer**. The account must be WeChat-verified, with the egress IP on the allowlist.
 
 ## Highlights
 
 - **Official Account themes** come in three clearly different styles (plain, numbered green sections, warm ink with slash markers), with two levels of body headings.
-- **Markdown quick formatting** sits above the source pane: bold, italic, heading, lists, code, links, undo and redo.
+- **Live preview** sits next to the editor and reflects your edits and changes applied by the built-in AI.
 - **Cover workspace** lets you choose an image and frame its landscape and square crops.
 - **Publication plan** submits drafts on a local schedule, tracks WeChat's status and lets you cancel pending plans.
-- **Local publishing draft**: edits auto-save to plugin-private data without touching the source article; failed saves offer a retry;
-- **Back to the article**: saves the draft first, then jumps back; the button only shows when the source context is complete.
+- **Per-article settings** save the theme, publishing title, cover and summary.
 
 ## Usage
 
 1. Install and enable the plugin in the plugin center;
 2. Open the account settings, enter AppID / AppSecret and an optional proxy;
 3. Run "Check WeChat IP allowlist" and add the reported egress IP to the allowlist in the WeChat console;
-4. Open 「发布当前文章」 (Publish current article) from the editor. Format the Markdown from the toolbar above the source and crop the cover before checking the preview.
-5. Choose Drafts or Scheduled publication. Review scheduled work under 「发表计划」 (Publication plan).
+4. Open 「公众号预览」 (WeChat preview) from the editor toolbar. Edit the article on the left and check the WeChat layout on the right.
+5. Set the cover and summary, then create a draft or schedule publication.
+
+To recover an older publishing draft, open the account settings and export it as Markdown under 「旧版发布稿」 (Legacy drafts).
 
 ## Development
 

@@ -1,56 +1,52 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import plugin from '../dist/main.js';
 
-test('opening the page directly initializes the current document once and preserves its draft', async t => {
-  const dir=await mkdtemp(path.join(tmpdir(),'blc-direct-page-'));
-  t.after(()=>rm(dir,{recursive:true,force:true}));
-  const commands=new Map();let exports=0;
-  const content='当前文章',bytes=Buffer.from(content),hash=createHash('sha256').update(content).digest('hex');
-  const dispose=await plugin.activate({dataDir:dir,commands:{register:(id,handler)=>commands.set(id,handler)},documents:{export:async()=>{
-    exports++;return{exportId:'snapshot',format:'markdown',formatVersion:1,chunk:content,offset:0,nextOffset:bytes.length,totalBytes:bytes.length,hash,revision:'1',draftHash:'draft',dirty:true};
-  }}});
+const target = { workspaceId: 'w', workspaceSession: 's', documentId: 'd', editorId: 'e', windowId: 'main' };
+
+async function fixture(t) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'blc-live-publish-'));
+  const commands = new Map();
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dispose = await plugin.activate({
+    dataDir: dir, commands: { register: (id, handler) => commands.set(id, handler) },
+    views: { open: async (view, options) => ({ view, ...options }) },
+    documents: { export: () => assert.fail('the backend must not copy the editor document') },
+  });
   t.after(dispose);
-  const invocation={workspaceId:'w',workspaceSession:'s',documentId:'d',editorId:'e',signal:new AbortController().signal};
-  const first=await commands.get('article.read')({draftKey:'page-one'},invocation);
-  assert.equal(JSON.parse(first.chunk).articleText,content);
-  const reopened=await commands.get('article.read')({draftKey:'page-one'},invocation);
-  assert.equal(reopened.chunk,first.chunk);assert.equal(exports,1);
+  return { commands, directory: path.join(dir, 'publishing') };
+}
+
+test('opening publishing binds an editor view and stores no document copy', async t => {
+  const { commands, directory } = await fixture(t);
+  assert.deepEqual(await commands.get('publish.open')({}, target), { view: 'publish', location: 'editor', context: target });
+  assert.deepEqual(await readdir(directory), []);
 });
 
-test('the command palette contains only publishing and account settings', async () => {
-  const pkg=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
-  const contributions=pkg.biglazycat.contributes;
-  assert.deepEqual(contributions.commands.filter(command=>command.visibility!=='internal').map(command=>command.id),['publish.open']);
-  assert.deepEqual(contributions.views.filter(view=>view.commandPalette!==false).map(view=>view.id),['settings']);
-  assert.equal(contributions.commands.find(command=>command.id==='debug.status').aiCallable,true);
-  assert.equal(pkg.biglazycat.minimumApiRevision,8);
+test('publishing settings are scoped by workspace and document and exclude any submitted body', async t => {
+  const { commands } = await fixture(t);
+  commands.get('transfer.put')({ id: 'config', index: 0, chunk: JSON.stringify({ articleText: '正文', authorName: '作者' }) });
+  await commands.get('article.settings.save')({ transferId: 'config' }, target);
+  const read = commands.get('article.settings.read');
+  assert.deepEqual(JSON.parse((await read({}, target)).chunk), { authorName: '作者' });
+  assert.deepEqual(JSON.parse((await read({}, { ...target, documentId: 'other' })).chunk), {});
+  assert.deepEqual(JSON.parse((await read({}, { ...target, workspaceId: 'other' })).chunk), {});
 });
 
-test('publish opens an immutable Markdown export without parsing host editor JSON', async t => {
-  const dir=await mkdtemp(path.join(tmpdir(),'blc-export-'));
-  t.after(()=>rm(dir,{recursive:true,force:true}));
-  const commands=new Map();
-  const content='猫😀\n'.repeat(25000), bytes=Buffer.from(content), hash=createHash('sha256').update(content).digest('hex');
-  const offsets=[];
-  let opened;
-  const dispose=await plugin.activate({dataDir:dir,commands:{register:(id,fn)=>commands.set(id,fn)},documents:{
-    snapshot(){ throw Error('internal editor JSON must not be read'); },
-    async export(request){
-      offsets.push(request.offset);
-      const end=Math.min(request.offset+80000,bytes.length);
-      return {exportId:'export',format:'markdown',formatVersion:1,chunk:bytes.subarray(request.offset,end).toString(),offset:request.offset,nextOffset:end,totalBytes:bytes.length,hash,revision:'9',draftHash:'draft',dirty:true};
-    },
-  },views:{open:async(_,options)=>{opened=options;return options;}}});
-  t.after(dispose);
-  const inv={workspaceId:'w',workspaceSession:'s',documentId:'d',editorId:'e',signal:new AbortController().signal};
-  await commands.get('publish.open')({},inv);
-  assert.deepEqual(offsets,[0,80000,160000]);
-  const stored=JSON.parse(await readFile(path.join(dir,'publishing',`article-${opened.state.draftKey}.json`),'utf8'));
-  assert.equal(stored.articleText,content);
-  assert.equal(stored.format,'markdown');
+test('legacy local drafts can still be listed and read without seeding a new draft', async t => {
+  const { commands, directory } = await fixture(t);
+  const old = { articleText: '旧稿内容', publishTitle: '旧稿' };
+  await writeFile(path.join(directory, 'article-old.json'), JSON.stringify(old));
+  assert.deepEqual((await commands.get('legacy.list')()).map(draft => draft.key), ['old']);
+  assert.deepEqual(JSON.parse((await commands.get('legacy.read')({ draftKey: 'old' })).chunk), old);
+});
+
+test('the palette exposes the editor preview command and account settings', async () => {
+  const { biglazycat } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.deepEqual(biglazycat.contributes.commands.filter(command => command.visibility !== 'internal').map(command => command.id), ['publish.open']);
+  assert.deepEqual(biglazycat.contributes.views.filter(view => view.commandPalette !== false).map(view => view.id), ['settings']);
+  assert.equal(biglazycat.minimumApiRevision, 9);
 });

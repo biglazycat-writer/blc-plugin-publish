@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile, rename } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
@@ -49,5 +49,15 @@ export async function createPublishingStore(dataDir: string) {
     if (!/^[a-zA-Z0-9-]{1,80}$/.test(key)) throw Error('无效的发布稿标识');
     return 'article-' + key + '.json';
   }
-  return { load, save, serialize, put, consume, articleFile, clear: () => transfers.clear() };
+  async function legacyDrafts() {
+    const drafts = [];
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const key = /^article-([a-zA-Z0-9-]{1,80})\.json$/.exec(entry.name)?.[1];
+      if (!entry.isFile() || !key) continue;
+      const modified = (await stat(path.join(directory, entry.name))).mtime.toISOString();
+      drafts.push({ key, modified });
+    }
+    return drafts.sort((a, b) => b.modified.localeCompare(a.modified));
+  }
+  return { load, save, serialize, put, consume, articleFile, legacyDrafts, clear: () => transfers.clear() };
 }

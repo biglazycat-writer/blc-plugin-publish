@@ -59,29 +59,31 @@ test('invalid draft fails before any network request',async()=>{const client=new
 test('plugin credentials stay out of account files and transfer payloads are ordered',async()=>{
  const dir=await mkdtemp(path.join(os.tmpdir(),'blc-publish-'));const commands=new Map(),credentials=new Map();
  try{const dispose=await plugin.activate({pluginId:'blc-plugin-publish',apiVersion:1,dataDir:dir,commands:{register:(id,handler)=>commands.set(id,handler)},credentials:{get:async k=>credentials.get(k)??null,set:async(k,v)=>credentials.set(k,v),delete:async k=>credentials.delete(k)}});
+ const target={workspaceId:'workspace',documentId:'doc'};
  const saved=await commands.get('config.save')({app_id:'wx-one',app_secret:'SECRET',account_name:' 示例公众号 '});assert.equal(saved.app_secret,'');assert.equal(saved.secret_configured,true);assert.equal(saved.account_name,'示例公众号');assert.doesNotMatch(await readFile(path.join(dir,'publishing/account.json'),'utf8'),/SECRET/);
- commands.get('transfer.put')({id:'draft-one',index:0,chunk:'{"articleText":"hello"}'});assert.throws(()=>commands.get('transfer.put')({id:'draft-one',index:0,chunk:'repeat'}),/顺序/);await commands.get('article.save')({transferId:'draft-one'});assert.equal(JSON.parse((await commands.get('article.read')()).chunk).articleText,'hello');
- const changed=await commands.get('config.save')({app_id:'wx-two'});assert.equal(changed.secret_configured,false);assert.equal(commands.size,15);dispose();
+ commands.get('transfer.put')({id:'draft-one',index:0,chunk:'{"authorName":"hello"}'});assert.throws(()=>commands.get('transfer.put')({id:'draft-one',index:0,chunk:'repeat'}),/顺序/);await commands.get('article.settings.save')({transferId:'draft-one'},target);assert.equal(JSON.parse((await commands.get('article.settings.read')({},target)).chunk).authorName,'hello');
+ const changed=await commands.get('config.save')({app_id:'wx-two'});assert.equal(changed.secret_configured,false);assert.equal(commands.size,17);dispose();
  }finally{await rm(dir,{recursive:true,force:true})}
 });
 test('large publishing drafts restore across backend activation using bounded consistent segments',async()=>{
  const dir=await mkdtemp(path.join(os.tmpdir(),'blc-publish-large-'));
  const commands=new Map(),context={pluginId:'blc-plugin-publish',apiVersion:1,dataDir:dir,commands:{register:(id,handler)=>commands.set(id,handler)},credentials:{get:async()=>null}};
  let dispose;
+ const target={workspaceId:'workspace',documentId:'doc'};
  try{
   dispose=await plugin.activate(context);
-  const value={articleText:'中文😀\n"\\\u0000'.repeat(24000),publishTitle:'大稿件',coverImage:'data:image/png;base64,'+'A'.repeat(1500000)};
+  const value={digest:'中文😀\n"\\\u0000'.repeat(24000),publishTitle:'大稿件',coverImage:'data:image/png;base64,'+'A'.repeat(1500000)};
   const text=JSON.stringify(value);assert.ok(Buffer.byteLength(text)>1<<20);
   for(let offset=0,index=0;offset<text.length;offset+=96*1024,index++)commands.get('transfer.put')({id:'large-draft',index,chunk:text.slice(offset,offset+96*1024)});
-  await commands.get('article.save')({draftKey:'large',transferId:'large-draft'});
+  await commands.get('article.settings.save')({transferId:'large-draft'},target);
   await dispose();dispose=await plugin.activate(context);
   let restored='',hash='',segments=0;
-  for(;;){const part=await commands.get('article.read')({draftKey:'large',offset:restored.length,hash});assert.ok(part.chunk.length<=96*1024);assert.ok(Buffer.byteLength(JSON.stringify(part))<1<<20);if(hash)assert.equal(part.hash,hash);hash=part.hash;restored+=part.chunk;segments++;if(restored.length===part.total)break}
+  for(;;){const part=await commands.get('article.settings.read')({offset:restored.length,hash},target);assert.ok(part.chunk.length<=96*1024);assert.ok(Buffer.byteLength(JSON.stringify(part))<1<<20);if(hash)assert.equal(part.hash,hash);hash=part.hash;restored+=part.chunk;segments++;if(restored.length===part.total)break}
   assert.ok(segments>10);assert.deepEqual(JSON.parse(restored),value);
-  for(const args of [{offset:-1},{limit:0},{limit:96*1024+1},{offset:1},{offset:1,hash:'changed'},{offset:text.length+1,hash}])await assert.rejects(commands.get('article.read')({draftKey:'large',...args}),/范围|变更/);
+  for(const args of [{offset:-1},{limit:0},{limit:96*1024+1},{offset:1},{offset:1,hash:'changed'},{offset:text.length+1,hash}])await assert.rejects(commands.get('article.settings.read')({...args},target),/范围|变更/);
   commands.get('transfer.put')({id:'changed-draft',index:0,chunk:'{"articleText":"changed"}'});
-  await commands.get('article.save')({draftKey:'large',transferId:'changed-draft'});
-  await assert.rejects(commands.get('article.read')({draftKey:'large',offset:1,hash}),/变更/);
+  await commands.get('article.settings.save')({transferId:'changed-draft'},target);
+  await assert.rejects(commands.get('article.settings.read')({offset:1,hash},target),/变更/);
  }finally{await dispose?.();await rm(dir,{recursive:true,force:true})}
 });
 test('transfer total is limited by UTF-8 bytes and overflow invalidates the partial payload',async()=>{
@@ -91,6 +93,6 @@ test('transfer total is limited by UTF-8 bytes and overflow invalidates the part
   const chunk='中'.repeat(128*1024),accepted=Math.floor((32<<20)/Buffer.byteLength(chunk));
   for(let index=0;index<accepted;index++)commands.get('transfer.put')({id:'overflow',index,chunk});
   assert.throws(()=>commands.get('transfer.put')({id:'overflow',index:accepted,chunk}),/32 MiB/);
-  await assert.rejects(commands.get('article.save')({transferId:'overflow'}),/失效/);
+  await assert.rejects(commands.get('article.settings.save')({transferId:'overflow'},{workspaceId:'workspace',documentId:'doc'}),/失效/);
  }finally{await dispose?.();await rm(dir,{recursive:true,force:true})}
 });

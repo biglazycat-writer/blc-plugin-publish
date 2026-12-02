@@ -1,5 +1,5 @@
-import { definePlugin, readDocument, type Invocation } from 'blc-plugin-sdk';
-import { createHash, randomUUID } from 'node:crypto';
+import { definePlugin, type Invocation } from 'blc-plugin-sdk';
+import { createHash } from 'node:crypto';
 import { WeChatClient, echoIP, type Draft } from './wechat.js';
 import { createPublishingStore } from './publishing-store.js';
 import { createPublicationSchedule, publicationTime } from './publication-schedule.js';
@@ -92,42 +92,31 @@ export default definePlugin(async ctx => {
     await publications.tick(await connection(), signal(inv));
   });
 
-  ctx.commands.register('article.save', async (args: { draftKey?: string; transferId: string }) => {
-    await store.save(store.articleFile(args.draftKey), store.consume(args.transferId));
+  const metadataFile = (inv: Invocation) => {
+    if (!inv.workspaceId || !inv.documentId) throw Error('请从文章编辑器打开公众号预览');
+    return 'settings-' + createHash('sha256').update(JSON.stringify([inv.workspaceId, inv.documentId])).digest('hex') + '.json';
+  };
+  const metadataKeys = ['publishTitle', 'authorName', 'coverImage', 'coverMediaID', 'coverMode',
+    'coverFraming', 'coverRotation', 'openComment', 'onlyFansCanComment', 'digest', 'styleOverrides', 'themeId'];
+  ctx.commands.register('article.settings.save', async (args: { transferId: string }, inv) => {
+    const settings = store.consume(args.transferId) as Record<string, unknown>;
+    await store.save(metadataFile(inv), Object.fromEntries(metadataKeys.filter(key => Object.hasOwn(settings, key)).map(key => [key, settings[key]])));
     return { saved: true };
   });
-  ctx.commands.register('article.read', async (args: { draftKey?: string; offset?: number; limit?: number; hash?: string } = {}, inv) => {
+  const readChunk = async (file: string, args: { offset?: number; limit?: number; hash?: string }) => {
     const offset = args.offset ?? 0, limit = args.limit ?? 96 * 1024;
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 96 * 1024) throw Error('无效的发布稿片段范围');
-    let article = await store.load<Record<string, unknown> | null>(store.articleFile(args.draftKey), null);
-    if (!article) {
-      article = { articleText: '', publishTitle: '' };
-      if (inv.documentId && inv.editorId && inv.workspaceId && inv.workspaceSession) {
-        const document = await readDocument(ctx.documents, {
-          workspaceId: inv.workspaceId, workspaceSession: inv.workspaceSession,
-          documentId: inv.documentId, editorId: inv.editorId, windowId: inv.windowId,
-        }, { signal: inv.signal });
-        article = { articleText: document.content, format: document.format, publishTitle: '' };
-      }
-      await store.save(store.articleFile(args.draftKey), article);
-    }
-    const text = store.serialize(article);
+    const text = store.serialize(await store.load(file, {}));
     const hash = createHash('sha256').update(text).digest('hex');
     if (offset > text.length) throw Error('无效的发布稿片段范围');
     if (offset > 0 && args.hash !== hash || args.hash && args.hash !== hash) throw Error('发布稿已变更，请重新读取');
     return { chunk: text.slice(offset, offset + limit), total: text.length, hash };
-  });
-  ctx.commands.register('publish.open', async (_, inv) => {
-    const draftKey = randomUUID();
-    if (inv.documentId && inv.editorId && inv.workspaceId && inv.workspaceSession) {
-      const document = await readDocument(ctx.documents, {
-        workspaceId: inv.workspaceId, workspaceSession: inv.workspaceSession,
-        documentId: inv.documentId, editorId: inv.editorId, windowId: inv.windowId,
-      }, { signal: inv.signal });
-      await store.save(store.articleFile(draftKey), { articleText: document.content, format: document.format, publishTitle: '' });
-    }
-    return ctx.views.open('publish', { context: inv, state: { draftKey } });
-  });
-  ctx.commands.register('debug.status', async () => ({ pluginId: ctx.pluginId, apiVersion: ctx.apiVersion, accountConfigured: !!(await config()).secret_configured, commands: 15, publicPublishing: true }));
+  };
+  ctx.commands.register('article.settings.read', async (args = {}, inv) => readChunk(metadataFile(inv), args));
+  ctx.commands.register('legacy.list', async () => store.legacyDrafts());
+  ctx.commands.register('legacy.read', async (args: { draftKey: string; offset?: number; limit?: number; hash?: string }) =>
+    readChunk(store.articleFile(args.draftKey), args));
+  ctx.commands.register('publish.open', async (_, inv) => ctx.views.open('publish', { context: inv, location: 'editor' }));
+  ctx.commands.register('debug.status', async () => ({ pluginId: ctx.pluginId, apiVersion: ctx.apiVersion, accountConfigured: !!(await config()).secret_configured, commands: 17, publicPublishing: true }));
   return () => { client?.close(); store.clear(); };
 });

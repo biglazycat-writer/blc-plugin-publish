@@ -1,176 +1,214 @@
-import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import { ArrowLeft, Send, Settings2 } from 'lucide-react';
+import { readDocument, type DocumentTarget } from 'blc-plugin-sdk';
+import { Settings2 } from 'lucide-react';
 import writing from './i18n/zh-CN/writing.json';
 import settings from './i18n/zh-CN/settings.json';
 import common from './i18n/zh-CN/common.json';
 import type { PublishDraft } from './features/writing/modals/WeChatPublishModal';
 import type { WeChatMPPanelHandle } from './features/settings/WeChatMPPanel';
-import { sdk, invoke, transfer, readArticle } from './bridge/publishing-api';
+import { sdk, invoke, transfer, readArticleRecord } from './bridge/publishing-api';
+
 const WeChatPublishModal = lazy(() => import('./features/writing/modals/WeChatPublishModal').then(module => ({ default: module.WeChatPublishModal })));
 const WeChatMPPanel = lazy(() => import('./features/settings/WeChatMPPanel').then(module => ({ default: module.WeChatMPPanel })));
-
-import './style.css';
-
 await i18next.use(initReactI18next).init({
   lng: 'zh-CN', fallbackLng: 'zh-CN',
   resources: { 'zh-CN': { writing, settings, common } },
   defaultNS: 'writing', interpolation: { escapeValue: false },
 });
-const view = await sdk.context();
-const draftKey = (view.state as { draftKey?: string } | undefined)?.draftKey ?? view.instanceId;
-const restoredPage = (view.state as { page?: string } | undefined)?.page;
-const origin = view.context;
-const canReturnToArticle = !!(origin?.workspaceId && origin.workspaceSession && origin.documentId);
 
-function App() {
-  const [page, setPage] = useState(restoredPage === 'settings' || restoredPage === 'publish' ? restoredPage : location.hash.includes('settings') ? 'settings' : 'publish');
-  const currentPage = useRef(page);
-  const [draft, setDraft] = useState<PublishDraft | null>(null);
+const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+function OldDrafts() {
+  const [drafts, setDrafts] = useState<{ key: string; modified: string }[] | null>(null);
+  const [busy, setBusy] = useState<string>();
+  const [error, setError] = useState('');
+  const list = async () => {
+    setBusy('list'); setError('');
+    try { setDrafts(await invoke('legacy.list')); }
+    catch (error) { setError(errorText(error)); }
+    finally { setBusy(undefined); }
+  };
+  const download = async (key: string) => {
+    setBusy(key); setError('');
+    try {
+      const draft = await readArticleRecord<{ articleText?: string; publishTitle?: string }>('legacy.read', key);
+      if (typeof draft.articleText !== 'string') throw new Error('这个旧版发布稿没有可导出的正文');
+      const url = URL.createObjectURL(new Blob([draft.articleText], { type: 'text/markdown;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = (draft.publishTitle?.replace(/[<>:"/\\|?*]/g, '_').trim().slice(0, 100) || '公众号发布稿') + '.md';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) { setError(errorText(error)); }
+    finally { setBusy(undefined); }
+  };
+  return <section className="publisherOldDrafts">
+    <h2>旧版发布稿</h2>
+    <button type="button" onClick={() => void list()} disabled={!!busy}>查看可导出的发布稿</button>
+    {error && <p role="alert">{error}</p>}
+    {drafts && (drafts.length ? <ul>{drafts.map(draft => <li key={draft.key}>
+      <time dateTime={draft.modified}>{new Date(draft.modified).toLocaleString('zh-CN')}</time>
+      <button type="button" disabled={!!busy} onClick={() => void download(draft.key)}>导出 Markdown</button>
+    </li>)}</ul> : <p>没有旧版发布稿</p>)}
+  </section>;
+}
+
+function AccountSettings() {
+  const account = useRef<WeChatMPPanelHandle>(null);
+  const [error, setError] = useState('');
+  const dirtyChanged = useCallback((dirty: boolean) => {
+    void sdk.setState({}, dirty).catch(error => setError(errorText(error)));
+  }, []);
+  useEffect(() => sdk.onSave(async () => {
+    await account.current?.save();
+    await sdk.setState({}, false);
+  }), []);
+  return <div className="accountSettings">
+    {error && <p role="alert">{error}</p>}
+    <WeChatMPPanel ref={account} onDirtyChange={dirtyChanged} />
+    <OldDrafts />
+  </div>;
+}
+
+function PublicationPanel({ target }: { target: DocumentTarget }) {
+  const [source, setSource] = useState<{ content: string; hash: string; title: string }>();
+  const [draft, setDraft] = useState<PublishDraft>();
+  const [updating, setUpdating] = useState(true);
   const [error, setError] = useState('');
   const [saveError, setSaveError] = useState('');
-  const [saved, setSaved] = useState(true);
-  const [accountDirty, setAccountDirty] = useState(false);
-  const [returning, setReturning] = useState(false);
-  const [publishActionTarget, setPublishActionTarget] = useState<HTMLDivElement | null>(null);
-  const returningRef = useRef(false);
-  const latest = useRef<PublishDraft | null>(null);
-  const articleSaved = useRef(true);
-  const settingsDirty = useRef(false);
-  const account = useRef<WeChatMPPanelHandle>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const queue = useRef(Promise.resolve());
+  const [notice, setNotice] = useState('');
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
+  const [retry, setRetry] = useState(0);
+  const sourceRequest = useRef(0);
+  const latest = useRef<PublishDraft>(undefined);
+  const lastSaved = useRef<PublishDraft>(undefined);
+  const pendingSave = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const saveQueue = useRef(Promise.resolve());
+
+  useEffect(() => {
+    let active = true;
+    void readArticleRecord<PublishDraft>('article.settings.read').then(value => {
+      if (active) setDraft(value);
+    }).catch(error => { if (active) setError(errorText(error)); });
+    return () => { active = false; };
+  }, [retry]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let latestDocument: { title: string } | null = null;
+    let fetching = false;
+    const refresh = async () => {
+      if (fetching) return;
+      fetching = true;
+      try {
+        while (latestDocument && !controller.signal.aborted) {
+          const document = latestDocument;
+          const request = sourceRequest.current;
+          try {
+            const value = await readDocument(sdk.documents, target, { signal: controller.signal });
+            if (request !== sourceRequest.current) continue;
+            setSource({ content: value.content, hash: value.hash, title: document.title });
+          } catch (error) {
+            if (request !== sourceRequest.current) continue;
+            setError(errorText(error));
+          }
+          setUpdating(false);
+          break;
+        }
+      } finally {
+        fetching = false;
+      }
+    };
+    const unsubscribe = sdk.documents.onDidChange(document => {
+      latestDocument = document;
+      sourceRequest.current++;
+      setUpdating(!!document);
+      setError(document ? '' : '原文编辑器已关闭');
+      if (document) void refresh();
+    });
+    return () => { sourceRequest.current++; controller.abort(); unsubscribe(); };
+  }, [target, retry]);
+
+  const persist = useCallback(() => {
+    clearTimeout(pendingSave.current);
+    const task = saveQueue.current.catch(() => {}).then(async () => {
+      setSaveError('');
+      while (latest.current && latest.current !== lastSaved.current) {
+        const value = latest.current;
+        await invoke('article.settings.save', { transferId: await transfer(value) });
+        lastSaved.current = value;
+      }
+      await sdk.setState({}, false);
+    });
+    saveQueue.current = task;
+    void task.catch(error => setSaveError(errorText(error)));
+    return task;
+  }, []);
+  useEffect(() => sdk.onSave(persist), [persist]);
+  useEffect(() => () => clearTimeout(pendingSave.current), []);
+
+  const changed = useCallback((value: PublishDraft) => {
+    const previous = latest.current;
+    latest.current = value;
+    if (!previous) {
+      lastSaved.current = value;
+      return;
+    }
+    if (JSON.stringify(value) === JSON.stringify(previous)) {
+      latest.current = previous;
+      return;
+    }
+    void sdk.setState({}, true).catch(error => setSaveError(errorText(error)));
+    clearTimeout(pendingSave.current);
+    pendingSave.current = setTimeout(() => { void persist(); }, 500);
+  }, [persist]);
+
+  const checkCurrent = async () => {
+    setNotice('');
+    const request = sourceRequest.current;
+    const snapshot = await readDocument(sdk.documents, target);
+    if (!source || request !== sourceRequest.current) return false;
+    if (snapshot.hash === source.hash) return true;
+    setSource({ content: snapshot.content, hash: snapshot.hash, title: source.title });
+    setNotice('原文刚刚更新，请查看新预览后继续。');
+    return false;
+  };
+
+  return <main className="publisher publisherInEditor">
+    <div className="publisherHeaderAction" ref={setActions} />
+    {error && <p className="settingsErr" role="alert">{error} <button type="button" onClick={() => setRetry(value => value + 1)}>重新读取</button></p>}
+    {saveError && <p className="settingsErr" role="alert">{saveError} <button type="button" onClick={() => void persist()}>重试保存设置</button></p>}
+    {notice && <p className="publisherNotice" role="status">{notice}</p>}
+    {source && draft
+      ? <WeChatPublishModal open markdownText={source.content} title={source.title} draft={draft} onDraftChange={changed}
+          updating={updating || !!error} checkCurrent={checkCurrent} publishActionTarget={actions}
+          settingsAction={<button type="button" className="publisherUtility" onClick={() => {
+            void sdk.views.open('settings').catch(error => setSaveError(errorText(error)));
+          }}><Settings2 size={14} />账号设置</button>} />
+      : !error && <p className="publisherLoading" role="status">正在读取原文…</p>}
+  </main>;
+}
+
+const view = await sdk.context();
+const { workspaceId, workspaceSession, documentId, editorId, windowId } = view.context;
+const target = workspaceId && workspaceSession && documentId && editorId
+  ? { workspaceId, workspaceSession, documentId, editorId, windowId }
+  : undefined;
+
+function App() {
   useEffect(() => {
     const apply = (mode: 'light' | 'dark') => { document.documentElement.dataset.colorScheme = mode; document.documentElement.style.colorScheme = mode; };
     apply(sdk.appearance.getColorScheme());
     const unsubscribe = sdk.appearance.onDidChangeColorScheme(apply);
-    // Native containers can be hidden while loading; animation frames may pause.
-    void sdk.ready().catch(e => setError(String(e)));
+    void sdk.ready().catch(() => {});
     return unsubscribe;
   }, []);
-
-  useEffect(() => {
-    if (page !== 'publish' || latest.current) return;
-    let active = true;
-    void readArticle<PublishDraft & { format?: string }>(draftKey).then(value => {
-      if (value.format && value.format !== 'markdown') throw new Error('发布稿需要 Markdown 格式，请从原文重新打开发布');
-      if (!active) return;
-      setDraft(value);
-      latest.current = value;
-    }).catch(e => { if (active) setError(String(e)); });
-    return () => { active = false; };
-  }, [page]);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  const persist = useCallback(async () => {
-    clearTimeout(timer.current);
-    const task = queue.current.catch(() => {}).then(async () => {
-      setSaveError('');
-      for (;;) {
-        const value = latest.current;
-        if (value && !articleSaved.current) {
-          await invoke('article.save', { draftKey, transferId: await transfer(value) });
-          if (latest.current !== value) continue;
-          articleSaved.current = true;
-        }
-        const dirty = settingsDirty.current;
-        await sdk.setState({ draftKey, page: currentPage.current }, dirty);
-        if (latest.current !== value || settingsDirty.current !== dirty) continue;
-        setSaved(true);
-        return;
-      }
-    });
-    queue.current = task;
-    try { await task; }
-    catch (e) { setSaved(false); setSaveError(String(e)); throw e; }
-  }, []);
-
-  const saveAll = useCallback(async () => {
-    await account.current?.save();
-    settingsDirty.current = false;
-    setAccountDirty(false);
-    await persist();
-  }, [persist]);
-  useEffect(() => sdk.onSave(saveAll), [saveAll]);
-
-  const changed = useCallback((value: PublishDraft) => {
-    latest.current = value;
-    articleSaved.current = false;
-    setSaved(false);
-    void sdk.setState({ draftKey, page: currentPage.current }, true).catch(e => setSaveError(String(e)));
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => { void persist().catch(() => {}); }, 700);
-  }, [persist]);
-
-  const accountChanged = useCallback((dirty: boolean) => {
-    settingsDirty.current = dirty;
-    setAccountDirty(dirty);
-    void sdk.setState({ draftKey, page: currentPage.current }, dirty || !articleSaved.current).catch(e => setError(String(e)));
-  }, []);
-
-  const navigate = async (next: string) => {
-    try {
-      await saveAll();
-      setDraft(latest.current);
-      currentPage.current = next;
-      setPage(next);
-      await sdk.setState({ draftKey, page: next }, false);
-      setError('');
-    } catch (e) { setError(String(e)); }
-  };
-
-  const returnToArticle = async () => {
-    if (!canReturnToArticle || returningRef.current) return;
-    returningRef.current = true;
-    setReturning(true);
-    setError('');
-    try {
-      await saveAll();
-      await sdk.ui.openDocument({ workspaceId: origin.workspaceId!, workspaceSession: origin.workspaceSession!, documentId: origin.documentId! });
-    } catch (e) { setError(`无法返回原文章：${e instanceof Error ? e.message : String(e)}`); }
-    finally { returningRef.current = false; setReturning(false); }
-  };
-
-  const backToArticle = canReturnToArticle && (
-    <button type="button" className="publisherUtility publisherBack" disabled={returning} title="返回原文章"
-      aria-label={returning ? '正在返回…' : '返回原文章'} onClick={() => void returnToArticle()}>
-      <ArrowLeft size={14} /><span className="publisherBackLabel">{returning ? '正在返回…' : '返回原文章'}</span>
-    </button>
-  );
-
-  return <main className="publisher">
-    <header className="publisherHeader">
-      <div className="publisherIdentity">
-        <span className="publisherMark" aria-hidden="true"><Send size={17} /></span>
-        <h1>微信公众号发布</h1>
-        <small>大懒猫写作插件</small>
-      </div>
-      <div className="publisherHeaderAction" ref={setPublishActionTarget} />
-    </header>
-    {error && <p role="alert" className="settingsErr">{error}</p>}
-    {saveError && <p role="alert" className="settingsErr">本地发布稿未能保存：{saveError}</p>}
-    <Suspense fallback={<p role="status">正在加载页面…</p>}>{page === 'settings'
-      ? <div className="accountSettings">
-          <div className="publisherAccountBar">
-            <button type="button" className="publisherUtility" onClick={() => void navigate('publish')}><ArrowLeft size={14} />文章发布</button>
-            {backToArticle}
-          </div>
-          <WeChatMPPanel ref={account} onDirtyChange={accountChanged} />
-        </div>
-      : draft
-        ? <WeChatPublishModal
-            open markdownText={draft.articleText ?? ''} title={draft.publishTitle} draft={draft} onDraftChange={changed}
-            publishActionTarget={publishActionTarget} headerAction={backToArticle}
-            settingsAction={<button type="button" className="publisherUtility" onClick={() => void navigate('settings')}><Settings2 size={14} />账号设置</button>}
-          />
-        : <p role="status">正在读取文章…</p>}</Suspense>
-    {(draft || page === 'settings') && <footer className="publisherStatus">
-      <small role="status" className={saveError ? 'error' : accountDirty ? 'dirty' : undefined}>{saveError ? '本地发布稿保存失败' : accountDirty ? '账号设置未保存' : page === 'settings' ? '账号设置已保存' : saved ? '本地发布稿已保存' : '正在保存本地发布稿…'}</small>
-      {saveError && <button type="button" className="publisherUtility" onClick={() => void persist().catch(() => {})}>重试保存</button>}
-    </footer>}
-  </main>;
+  return <Suspense fallback={<p role="status">正在加载公众号插件…</p>}>
+    {view.viewId === 'settings' ? <AccountSettings /> : target ? <PublicationPanel target={target} /> : <p role="alert">请在文章编辑器中打开公众号预览</p>}
+  </Suspense>;
 }
 
 export function mount(element: HTMLElement) { createRoot(element).render(<App />); }

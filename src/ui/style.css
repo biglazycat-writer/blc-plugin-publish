@@ -149,6 +149,12 @@ input, select, textarea {
   font-size: var(--fs-meta);
 }
 .publisher > .wechatPublishWorkspace { flex: 1; min-height: 0; }
+.publisherInEditor > .publisherHeaderAction { justify-content: flex-end; padding: 8px 10px 0; flex: none; }
+.publisherLoading, .publisherNotice { padding-inline: 12px; font-size: var(--fs-ui); }
+.publisherOldDrafts { margin-block: 24px; }
+.publisherOldDrafts h2 { font-size: var(--fs-title); }
+.publisherOldDrafts ul { padding: 0; list-style: none; }
+.publisherOldDrafts li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 
 /* ===== 账号设置页 ===== */
 .accountSettings { padding: 28px 24px 40px; max-width: 860px; margin: 0 auto; overflow: auto; width: 100%; }

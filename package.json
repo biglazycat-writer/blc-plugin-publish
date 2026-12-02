@@ -5,7 +5,7 @@
       "commands": [
         {
           "id": "publish.open",
-          "title": "发布当前文章",
+          "title": "预览当前文章的公众号排版",
           "aiCallable": true,
           "externalEffect": false,
           "visibility": "public",
@@ -70,15 +70,15 @@
           "visibility": "internal"
         },
         {
-          "id": "article.save",
-          "title": "保存本地发布稿",
+          "id": "article.settings.save",
+          "title": "保存文章发布设置",
           "aiCallable": false,
           "externalEffect": false,
           "visibility": "internal"
         },
         {
-          "id": "article.read",
-          "title": "读取本地发布稿",
+          "id": "article.settings.read",
+          "title": "读取文章发布设置",
           "aiCallable": false,
           "externalEffect": false,
           "visibility": "internal"
@@ -110,14 +110,28 @@
           "aiCallable": false,
           "externalEffect": true,
           "visibility": "internal"
+        },
+        {
+          "id": "legacy.list",
+          "title": "列出旧版发布稿",
+          "aiCallable": false,
+          "externalEffect": false,
+          "visibility": "internal"
+        },
+        {
+          "id": "legacy.read",
+          "title": "导出旧版发布稿",
+          "aiCallable": false,
+          "externalEffect": false,
+          "visibility": "internal"
         }
       ],
       "views": [
         {
           "id": "publish",
-          "title": "微信公众号发布",
+          "title": "公众号预览",
           "entry": "dist/ui/index.html",
-          "defaultLocation": "tab",
+          "defaultLocation": "editor",
           "route": "/publish",
           "multiple": true,
           "commandPalette": false
@@ -133,7 +147,7 @@
       "features": [
         {
           "id": "publish",
-          "title": "微信公众号发布",
+          "title": "公众号预览",
           "actions": {
             "toolbar": {
               "command": "publish.open"
@@ -161,7 +175,7 @@
     "displayName": "微信公众号发布",
     "icon": "lucide:send",
     "main": "dist/main.js",
-    "mainView": "publish",
+    "mainView": "settings",
     "platforms": [
       "windows/amd64",
       "windows/arm64",
@@ -171,12 +185,12 @@
       "linux/arm64"
     ],
     "settingsView": "settings",
-    "minimumApiRevision": 8
+    "minimumApiRevision": 9
   },
   "dependencies": {
     "@tiptap/core": "3.32.1",
     "@tiptap/react": "3.32.1",
-    "blc-plugin-sdk": "file:vendor/blc-plugin-sdk-1.7.0.tgz",
+    "blc-plugin-sdk": "file:vendor/blc-plugin-sdk-1.9.0.tgz",
     "highlight.js": "11.11.1",
     "i18next": "25.8.13",
     "juice": "11.1.1",
@@ -202,7 +216,7 @@
   },
   "engines": {
     "node": ">=22.23.3 <23.0.0",
-    "biglazycat": ">=0.4.11"
+    "biglazycat": ">=0.4.18"
   },
   "name": "blc-plugin-publish",
   "private": true,
@@ -212,12 +226,12 @@
     "test": "node --test tests/*.test.mjs && vitest run"
   },
   "type": "module",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "大懒猫写作微信公众号发布插件",
   "files": [
     "dist",
     "README.md",
     "README.en.md",
-    "vendor/blc-plugin-sdk-1.7.0.tgz"
+    "vendor/blc-plugin-sdk-1.9.0.tgz"
   ]
 }

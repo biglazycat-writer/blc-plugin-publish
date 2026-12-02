@@ -80,7 +80,7 @@ it('moves a leading Markdown heading into the title and uses the Official Accoun
   localStorage.setItem('publish-theme', 'wechat-ink')
   await act(async () => root.render(
     <WeChatPublishModal open markdownText={text} publishActionTarget={header} draft={{
-      articleText: text, publishTitle: '', authorName: '大懒猫写作', openComment: true,
+      publishTitle: '', authorName: '大懒猫写作', openComment: true,
       coverImage: 'https://mmbiz.qpic.cn/cover.png', coverMediaID: 'cover', coverMode: 'both',
     }} />
   ))
@@ -206,9 +206,9 @@ it('switches preview devices and compact panes without rebuilding or editing the
   expect(screen.srcdoc).toBe(doc)
   expect(new DOMParser().parseFromString(doc, 'text/html').querySelectorAll('.wxReaderAction')).toHaveLength(3)
   const compact = element.querySelectorAll<HTMLButtonElement>('.wechatCompactNav button')
-  await act(async () => compact[2].click())
+  await act(async () => compact[1].click())
   expect(element.querySelector<HTMLElement>('.wechatPublishBody')?.dataset.compactPane).toBe('settings')
-  expect(element.querySelector('textarea.wechatArticleSource')?.textContent).toBe('测试一段正文。')
+  expect(element.querySelector('.wechatArticleSource')).toBeNull()
 })
 
 it('makes an image from the current article available as a cover', async () => {
@@ -222,63 +222,12 @@ it('makes an image from the current article available as a cover', async () => {
   expect(dialog.querySelector('.coverEditImage img')?.getAttribute('alt')).toBe('设计图')
 })
 
-it('formats the markdown source from the quick formatting toolbar', async () => {
-  const text = '写作的价值\n\n第二段'
-  await act(async () => root.render(<WeChatPublishModal open markdownText={text} publishActionTarget={header} />))
-  const source = element.querySelector<HTMLTextAreaElement>('.wechatArticleSource')!
-  const click = async (label: string) => {
-    const tool = element.querySelector<HTMLButtonElement>(`.wechatSourceToolbar button[aria-label="${label}"]`)
-    expect(tool).toBeTruthy()
-    await act(async () => tool!.click())
-  }
-  const heading = '写作的价值'
-  const second = '第二段'
-
-  source.setSelectionRange(0, heading.length)
-  await click('wechatPublish.toolbarBold')
-  expect(source.value).toBe(`**${heading}**\n\n${second}`)
-  // 已经包着标记时再点一次是取消，而不是叠加
-  source.setSelectionRange(2, 2 + heading.length)
-  await click('wechatPublish.toolbarBold')
-  expect(source.value).toBe(text)
-
-  source.setSelectionRange(0, 0)
-  await click('wechatPublish.toolbarHeading')
-  expect(source.value).toBe(`## ${heading}\n\n${second}`)
-  await click('wechatPublish.toolbarHeading')
-  expect(source.value).toBe(text)
-
-  source.setSelectionRange(0, source.value.length)
-  await click('wechatPublish.toolbarOrdered')
-  expect(source.value).toBe(`1. ${heading}\n\n2. ${second}`)
-  await click('wechatPublish.toolbarOrdered')
-  expect(source.value).toBe(text)
-
-  const at = text.indexOf(second)
-  source.setSelectionRange(at, at + second.length)
-  await click('wechatPublish.toolbarLink')
-  expect(source.value).toBe(`${heading}\n\n[${second}](url)`)
-  // 光标停在 url 上，粘贴即用
-  expect(source.value.slice(source.selectionStart, source.selectionEnd)).toBe('url')
-})
-
-it('keeps the return action in the header and drops the story layout entry', async () => {
-  await act(async () => root.render(
-    <WeChatPublishModal open markdownText="正文一段。" publishActionTarget={header}
-      headerAction={<button type="button">返回原文章</button>} />,
-  ))
-  expect([...header.querySelectorAll('button')].map(node => node.textContent)).toEqual(['返回原文章', 'wechatPublish.publish'])
-  expect(element.querySelector('.wechatArticleSourcePane .wechatPaneHeader')).toBeNull()
-  expect(element.querySelector('.wechatSourceActions')).toBeNull()
-  expect(element.textContent).not.toContain('图文布局')
-})
-
 it('keeps legacy story blocks in the export and schedules the draft with its article image', async () => {
   vi.setSystemTime(new Date('2026-12-01T04:45:00Z'))
   const story = { layout: 'text-top', src: '/creation-image/story.png', text: '图文说明 <标记>', alt: '示例图' }
   const text = `原正文\n\n\`\`\`wechat-story\n${JSON.stringify(story)}\n\`\`\`\n`
   await act(async () => root.render(<WeChatPublishModal open markdownText={text} publishActionTarget={header} draft={{
-    articleText: text, publishTitle: '计划文章', coverImage: 'https://mmbiz.qpic.cn/cover.png', coverMediaID: 'cover',
+    publishTitle: '计划文章', coverImage: 'https://mmbiz.qpic.cn/cover.png', coverMediaID: 'cover',
   }} />))
   await updatePreview()
   const button = (root: ParentNode, name: string) => [...root.querySelectorAll('button')].find(item => item.textContent === name)!
