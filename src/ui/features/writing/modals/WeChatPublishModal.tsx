@@ -1,5 +1,5 @@
 import { useScheduledValue } from '../../../lib/use-scheduled-value'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Check, Copy, Image as ImageIcon, Loader2, Monitor, Send, SlidersHorizontal, Smartphone, Trash2 } from 'lucide-react'
@@ -16,7 +16,7 @@ import { getWeChatTheme, getWeChatThemeStyle } from '../../../lib/wechat/wechat-
 import { setThemeId, useWeChatTheme } from '../../../lib/theme'
 import ThemePicker from '../../../ThemePicker'
 import { copyWeChatHtml, toWeChatPlain } from '../../../lib/wechat-html'
-import { weChatPreviewDocument } from '../../../lib/wechat/wechat-preview'
+import { updateWeChatPreview, weChatPreviewDocument } from '../../../lib/wechat/wechat-preview'
 import { parseStory, STORY_LANGUAGE } from '../../../lib/wechat/wechat-story'
 import { COVER_RATIOS, fitCoverCrop, orientCoverSize, type CoverCrop, type CoverFramings, type CoverRatio, type CoverRotation } from '../../../../cover-crop'
 import { WeChatCoverImage } from './WeChatCoverCropper'
@@ -266,19 +266,7 @@ export function WeChatPublishModal(props: Props) {
   const [lastPublication, setLastPublication] = useState<WeChatPublication>()
   const [previewDevice, setPreviewDevice] = useState<'mobile' | 'desktop'>('mobile')
   const previewViewport = useRef<HTMLDivElement>(null)
-  const previewScrollTop = useRef(0)
-  const detachPreviewScroll = useRef<() => void>(undefined)
-  useEffect(() => () => detachPreviewScroll.current?.(), [])
-  const connectPreviewScroll = (frame: HTMLIFrameElement) => {
-    detachPreviewScroll.current?.()
-    const document = frame.contentDocument
-    const scrolling = document?.scrollingElement
-    if (!document || !scrolling) return
-    scrolling.scrollTop = previewScrollTop.current
-    const remember = () => { previewScrollTop.current = scrolling.scrollTop }
-    document.addEventListener('scroll', remember)
-    detachPreviewScroll.current = () => document.removeEventListener('scroll', remember)
-  }
+  const [previewDocument, setPreviewDocument] = useState<Document | null>(null)
   const [previewWidth, setPreviewWidth] = useState<number>(PREVIEW_WIDTHS.desktop)
   const [previewTime] = useState(() => new Date())
   const deviceWidth = PREVIEW_WIDTHS[previewDevice]
@@ -453,9 +441,14 @@ export function WeChatPublishModal(props: Props) {
   const previewError = parsed.error || rendered.error || currentDiagrams?.error
 
   const emptyText = t('wechatPublish.previewEmpty')
-  const previewDoc = useMemo(() => weChatPreviewDocument(html, {
-    title: publishTitle.trim(), author: authorName.trim(), account: accountName, previewTime, comments: openComment, emptyText,
-  }), [html, publishTitle, authorName, accountName, previewTime, openComment, emptyText])
+  const previewShell = useMemo(() => weChatPreviewDocument('', {
+    title: '', author: '', account: '', previewTime, comments: false, emptyText,
+  }), [previewTime, emptyText])
+  useLayoutEffect(() => {
+    if (open && previewDocument) updateWeChatPreview(previewDocument, html, {
+      title: publishTitle.trim(), author: authorName.trim(), account: accountName, previewTime, comments: openComment, emptyText,
+    })
+  }, [open, previewDocument, html, publishTitle, authorName, accountName, previewTime, openComment, emptyText])
 
   if (!open) return null
 
@@ -640,8 +633,8 @@ export function WeChatPublishModal(props: Props) {
           </div>
           <div className="wechatPreviewViewport" ref={previewViewport} data-device={previewDevice} aria-busy={previewPending}>
             <div className="wechatPreviewFrame" style={{ width: deviceWidth * previewScale }}>
-              <iframe className="wechatPreviewScreen" title={t('wechatPublish.previewFrameTitle')} srcDoc={previewDoc} sandbox="allow-same-origin"
-                onLoad={event => connectPreviewScroll(event.currentTarget)}
+              <iframe className="wechatPreviewScreen" title={t('wechatPublish.previewFrameTitle')} srcDoc={previewShell} sandbox="allow-same-origin"
+                onLoad={event => setPreviewDocument(event.currentTarget.contentDocument)}
                 style={{ width: deviceWidth, height: `${100 / previewScale}%`, transform: `scale(${previewScale})` }} />
             </div>
           </div>

@@ -72,6 +72,13 @@ async function updatePreview() {
   }
 }
 
+async function mountPreviewDocument(frame: HTMLIFrameElement) {
+  const preview = new DOMParser().parseFromString(frame.srcdoc, 'text/html')
+  Object.defineProperty(frame, 'contentDocument', { configurable: true, value: preview })
+  await act(async () => frame.dispatchEvent(new Event('load')))
+  return preview
+}
+
 it('moves a leading Markdown heading into the title and uses the Official Account theme for preview, copy and draft', async () => {
   const bodyHeading = '花了半年，我做了个写作软件'
   const publishTitle = '好久没有写公众号了，花了半年我做了个写作软件'
@@ -98,17 +105,20 @@ it('moves a leading Markdown heading into the title and uses the Official Accoun
   // 文首一级标题自动填进发布标题，并从正文里删掉，避免正文重复出现大标题
   expect(title.value).toBe(bodyHeading)
   const screen = element.querySelector('iframe')!
-  const beforeEdit = new DOMParser().parseFromString(screen.srcdoc, 'text/html')
+  const shell = screen.srcdoc
+  const preview = await mountPreviewDocument(screen)
+  const bodyNode = preview.querySelector('.wxArticleBody h1')
   // 「清绿分节」给一级标题编号：`01 │ 第一节`，序号是导出时写进去的真实节点
-  expect(beforeEdit.querySelector('.wxArticleBody h1')?.textContent).toBe('01第一节')
-  expect(beforeEdit.querySelector('.wxArticleBody h1')?.getAttribute('style')).toContain('display: flex')
-  expect(beforeEdit.querySelector('.wxArticleBody')?.textContent).not.toContain(bodyHeading)
+  expect(bodyNode?.textContent).toBe('01第一节')
+  expect(bodyNode?.getAttribute('style')).toContain('display: flex')
+  expect(preview.querySelector('.wxArticleBody')?.textContent).not.toContain(bodyHeading)
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(title, publishTitle)
     title.dispatchEvent(new Event('input', { bubbles: true }))
   })
   await updatePreview()
-  const preview = new DOMParser().parseFromString(screen.srcdoc, 'text/html')
+  expect(screen.srcdoc).toBe(shell)
+  expect(preview.querySelector('.wxArticleBody h1')).toBe(bodyNode)
   expect(preview.querySelector('.wxArticleTitle')?.textContent).toBe(publishTitle)
   expect(preview.querySelector('.wxArticleMeta .wxAuthor')?.textContent).toBe('大懒猫写作')
   expect(preview.querySelector('.wxArticleMeta .wxAccount')?.textContent).toBe('大懒猫创作')
@@ -211,6 +221,22 @@ it('switches preview devices and compact panes without rebuilding or editing the
   expect(element.querySelector('.wechatArticleSource')).toBeNull()
 })
 
+it('updates the article body in the same frame when the source editor changes', async () => {
+  const render = (text: string) => root.render(<WeChatPublishModal open title="公众号文章" markdownText={text} publishActionTarget={header} />)
+  await act(async () => render('修改前的正文'))
+  await updatePreview()
+  const frame = element.querySelector('iframe')!
+  const shell = frame.srcdoc
+  const preview = await mountPreviewDocument(frame)
+  const body = preview.querySelector('.wxArticleBody')!
+  expect(body.textContent).toContain('修改前的正文')
+  await act(async () => render('修改后的正文'))
+  await updatePreview()
+  expect(frame.srcdoc).toBe(shell)
+  expect(preview.querySelector('.wxArticleBody')).toBe(body)
+  expect(body.textContent).toContain('修改后的正文')
+})
+
 it('makes an image from the current article available as a cover', async () => {
   const markdownText = '# 文稿\n\n![设计图](/creation-image/design.png)'
   await act(async () => root.render(<WeChatPublishModal open markdownText={markdownText} publishActionTarget={header} />))
@@ -231,7 +257,7 @@ it('keeps legacy story blocks in the export and schedules the draft with its art
   }} />))
   await updatePreview()
   const button = (root: ParentNode, name: string) => [...root.querySelectorAll('button')].find(item => item.textContent === name)!
-  const preview = new DOMParser().parseFromString(element.querySelector('iframe')!.srcdoc, 'text/html')
+  const preview = await mountPreviewDocument(element.querySelector('iframe')!)
   expect(preview.querySelector('img[alt="示例图"]')?.getAttribute('src')).toBe('data:image/png;base64,fixture')
   expect(preview.querySelector('.wxArticleBody')?.textContent).toContain('图文说明 <标记>')
 

@@ -22,7 +22,7 @@ const readerActions = [
 ].join('')
 const commentAction = readerAction('写留言', 'M21 11.5a8.9 8.9 0 0 1-9 8.5c-1.2 0-2.4-.2-3.5-.7L4 21l1.2-4a8 8 0 0 1-2.2-5.5A8.9 8.9 0 0 1 12 3a8.9 8.9 0 0 1 9 8.5Z M8 11.5h8')
 
-export function weChatPreviewDocument(
+function previewParts(
   html: string,
   { title, author, account, previewTime, comments, emptyText }: {
     title: string
@@ -35,6 +35,44 @@ export function weChatPreviewDocument(
 ) {
   const accountText = escapeText(account)
   const dateText = previewDate.format(previewTime)
+  return {
+    header: title || author || account || html ? `
+${title ? `<h1 class="wxArticleTitle">${escapeText(title)}</h1>` : ''}
+<div class="wxArticleMeta">
+${author ? `<span class="wxAuthor">${escapeText(author)}</span>` : ''}
+${account ? `<span class="wxAccount">${accountText}</span>` : ''}
+<time class="wxPreviewTime" datetime="${previewTime.toISOString()}" title="预览时间" aria-label="预览时间 ${dateText}">${dateText}</time>
+</div>
+` : '',
+    body: html || `<p class="wxEmpty">${escapeText(emptyText)}</p>`,
+    account: account ? `
+<svg class="wxReaderAvatar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg>
+<span class="wxReaderName">${accountText}</span>` : '',
+    actions: readerActions + (comments ? commentAction : ''),
+  }
+}
+
+type PreviewParts = ReturnType<typeof previewParts>
+type PreviewDetails = Parameters<typeof previewParts>[1]
+const previewSelectors = { header: '.wxArticleHeader', body: '.wxArticleBody', account: '.wxReaderAccount', actions: '.wxReaderActions' } as const
+const appliedParts = new WeakMap<Document, PreviewParts>()
+
+// Keep the sandbox and its scroll position alive across live preview updates.
+export function updateWeChatPreview(doc: Document, html: string, details: PreviewDetails) {
+  const next = previewParts(html, details)
+  const previous = appliedParts.get(doc)
+  for (const key of Object.keys(previewSelectors) as (keyof PreviewParts)[]) {
+    if (next[key] === previous?.[key]) continue
+    const node = doc.querySelector<HTMLElement>(previewSelectors[key])
+    if (!node) continue
+    node.innerHTML = next[key]
+    if (key === 'header') node.hidden = !next.header
+  }
+  appliedParts.set(doc, next)
+}
+
+export function weChatPreviewDocument(html: string, details: PreviewDetails) {
+  const parts = previewParts(html, details)
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><style>
 *{box-sizing:border-box}
@@ -77,21 +115,12 @@ html{scrollbar-width:thin;scrollbar-color:#dcdcdc transparent}
 </style></head><body>
 <div class="wxMobileBar" aria-hidden="true"><span>‹</span><span>···</span></div>
 <main class="wxArticle">
-${title || author || account || html ? `<header class="wxArticleHeader">
-${title ? `<h1 class="wxArticleTitle">${escapeText(title)}</h1>` : ''}
-<div class="wxArticleMeta">
-${author ? `<span class="wxAuthor">${escapeText(author)}</span>` : ''}
-${account ? `<span class="wxAccount">${accountText}</span>` : ''}
-<time class="wxPreviewTime" datetime="${previewTime.toISOString()}" title="预览时间" aria-label="预览时间 ${dateText}">${dateText}</time>
-</div>
-</header>` : ''}
-<div class="wxArticleBody">${html || `<p class="wxEmpty">${escapeText(emptyText)}</p>`}</div>
+<header class="wxArticleHeader"${parts.header ? '' : ' hidden'}>${parts.header}</header>
+<div class="wxArticleBody">${parts.body}</div>
 </main>
 <footer class="wxReaderBar" aria-hidden="true"><div class="wxReaderInner">
-<span class="wxReaderAccount">${account ? `
-<svg class="wxReaderAvatar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg>
-<span class="wxReaderName">${accountText}</span>` : ''}</span>
-<span class="wxReaderActions">${readerActions}${comments ? commentAction : ''}</span>
+<span class="wxReaderAccount">${parts.account}</span>
+<span class="wxReaderActions">${parts.actions}</span>
 </div></footer>
 </body></html>`
 }
