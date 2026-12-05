@@ -1,9 +1,6 @@
 import './style.css';
 const element = document.getElementById('root')!;
-element.textContent = '正在打开公众号插件…';
-element.setAttribute('role', 'status');
 void import('./App').then(module => {
-  element.removeAttribute('role');
   module.mount(element);
 }).catch(async error => {
   element.setAttribute('role', 'alert');

@@ -50,9 +50,37 @@
         },
         {
           "id": "materials.list",
-          "title": "读取封面素材",
+          "title": "读取微信素材列表",
           "aiCallable": false,
           "externalEffect": false,
+          "visibility": "internal"
+        },
+        {
+          "id": "materials.counts",
+          "title": "读取微信素材数量",
+          "aiCallable": false,
+          "externalEffect": false,
+          "visibility": "internal"
+        },
+        {
+          "id": "materials.read",
+          "title": "预览微信素材",
+          "aiCallable": false,
+          "externalEffect": false,
+          "visibility": "internal"
+        },
+        {
+          "id": "materials.upload",
+          "title": "上传微信素材",
+          "aiCallable": false,
+          "externalEffect": true,
+          "visibility": "internal"
+        },
+        {
+          "id": "materials.delete",
+          "title": "删除微信素材",
+          "aiCallable": false,
+          "externalEffect": true,
           "visibility": "internal"
         },
         {
@@ -84,6 +112,20 @@
           "visibility": "internal"
         },
         {
+          "id": "chapter.icons.read",
+          "title": "读取章节图标",
+          "aiCallable": false,
+          "externalEffect": false,
+          "visibility": "internal"
+        },
+        {
+          "id": "chapter.icons.save",
+          "title": "保存章节图标",
+          "aiCallable": false,
+          "externalEffect": false,
+          "visibility": "internal"
+        },
+        {
           "id": "publication.schedule",
           "title": "安排定时发表",
           "aiCallable": false,
@@ -109,20 +151,6 @@
           "title": "处理到期发表计划",
           "aiCallable": false,
           "externalEffect": true,
-          "visibility": "internal"
-        },
-        {
-          "id": "legacy.list",
-          "title": "列出旧版发布稿",
-          "aiCallable": false,
-          "externalEffect": false,
-          "visibility": "internal"
-        },
-        {
-          "id": "legacy.read",
-          "title": "导出旧版发布稿",
-          "aiCallable": false,
-          "externalEffect": false,
           "visibility": "internal"
         }
       ],
@@ -157,8 +185,7 @@
             }
           },
           "defaults": [
-            "editor",
-            "toolbar"
+            "editor"
           ]
         }
       ],
@@ -190,7 +217,7 @@
   "dependencies": {
     "@tiptap/core": "3.32.1",
     "@tiptap/react": "3.32.1",
-    "blc-plugin-sdk": "file:vendor/blc-plugin-sdk-1.9.0.tgz",
+    "blc-plugin-sdk": "file:vendor/blc-plugin-sdk-1.10.0.tgz",
     "highlight.js": "11.11.1",
     "i18next": "25.8.13",
     "juice": "11.1.1",
@@ -226,12 +253,12 @@
     "test": "node --test tests/*.test.mjs && vitest run"
   },
   "type": "module",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "大懒猫写作微信公众号发布插件",
   "files": [
     "dist",
     "README.md",
     "README.en.md",
-    "vendor/blc-plugin-sdk-1.9.0.tgz"
+    "vendor/blc-plugin-sdk-1.10.0.tgz"
   ]
 }

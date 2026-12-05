@@ -204,6 +204,10 @@ function applyMarks(text: string, marks?: PMNode['marks']): string {
   if (names.includes('strike')) out = '~~' + out + '~~'
   if (names.includes('underline')) out = '<u>' + out + '</u>'
   if (names.includes('highlight')) out = '==' + out + '=='
+  // 上标/下标在 Markdown 里没有统一语法，这里跟 Typora、Pandoc 一致：`^x^` / `~x~`。
+  // 不写这一条，编辑器里设的上标一存盘就丢了（重新打开变成普通文字）。
+  if (names.includes('superscript')) out = '^' + out + '^'
+  if (names.includes('subscript')) out = '~' + out + '~'
   const link = (marks || []).find((m) => m.type === 'link')
   if (link?.attrs?.href) {
     out = '[' + out + '](' + String(link.attrs.href) + ')'
@@ -909,6 +913,11 @@ const INLINE_TOKEN = new RegExp(
     // 脚注引用放最后：`[^1](url)` 要先让链接认走，图片/链接/标签都不吃 `[^x]` 才轮到它。
     '\\[\\^([^\\]\\n]+)\\]', // 23 footnote reference
     '(?<!\\\\)\\[\\[([^\\[\\]\\n]+)\\]\\]', // 24 wiki link
+    // 上标 `^x^` / 下标 `~x~`（Typora、Pandoc 的写法）。放在最后是为了不动前面的
+    // 分组编号：`~~删除~~` 在 16 已经先匹配走，单个 `~` 又要求内容不含空白，
+    // 所以 `~/notes`、`10~20` 这类文本不会被误当成下标。
+    '\\^([^\\s^\\n]+?)\\^', // 25 superscript
+    '(?<!~)~(?![~/])([^~\\s\\n]+?)~(?!~)', // 26 subscript
   ].join('|'),
   'g',
 )
@@ -992,7 +1001,17 @@ function parseInlineMarks(text: string, inherited: InlineMark[] = []): PMNode[] 
         nodes.push(...parseInlineMarks(m[12], inherited))
       }
     } else if (m[14] !== undefined) {
-      pushNested(m[14], { type: 'bold' })
+      // `***粗斜***`：粗体分支先吃掉 `**`，正文于是变成 `*粗斜`，结尾还剩下一个 `*`。
+      // 这是「粗体 + 斜体」的常规写法，也是本项目导出 Markdown 时用的写法（inlineToMd
+      // 先套 `*` 再套 `**`），所以必须还原成两个标记；否则会印出一对多余星号，
+      // 斜体也整个丢掉。
+      if (m[14].length > 1 && m[14].startsWith('*') && text[last] === '*') {
+        const inner = m[14].slice(1)
+        last += 1
+        nodes.push(...parseInlineMarks(inner, withMark(withMark(inherited, { type: 'bold' }), { type: 'italic' })))
+      } else {
+        pushNested(m[14], { type: 'bold' })
+      }
     } else if (m[15] !== undefined) {
       pushNested(m[15], { type: 'bold' })
     } else if (m[16] !== undefined) {
@@ -1019,6 +1038,10 @@ function parseInlineMarks(text: string, inherited: InlineMark[] = []): PMNode[] 
     } else if (m[24] !== undefined) {
       const link = parseWikiLink(m[24])
       nodes.push(link ? { type: 'wikiLink', attrs: link } : textNode(m[0], inherited))
+    } else if (m[25] !== undefined) {
+      pushNested(m[25], { type: 'superscript' })
+    } else if (m[26] !== undefined) {
+      pushNested(m[26], { type: 'subscript' })
     }
   }
   if (last < text.length) nodes.push(textNode(text.slice(last), inherited))

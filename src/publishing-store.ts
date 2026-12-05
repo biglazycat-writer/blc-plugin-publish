@@ -1,6 +1,7 @@
-import { mkdir, readdir, readFile, stat, writeFile, rename } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 export async function createPublishingStore(dataDir: string) {
   const directory = path.join(dataDir, 'publishing');
@@ -18,11 +19,30 @@ export async function createPublishingStore(dataDir: string) {
     if (text === undefined || Buffer.byteLength(text, 'utf8') > 32 << 20) throw Error('发布内容超过 32 MiB 或无法序列化');
     return text;
   }
+  const writes = new Map<string, Promise<void>>();
   async function save(name: string, value: unknown): Promise<void> {
     const text = serialize(value);
-    const temporary = path.join(directory, randomUUID() + '.tmp');
-    await writeFile(temporary, text, { mode: 0o600 });
-    await rename(temporary, path.join(directory, name));
+    const saved = (writes.get(name) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      const temporary = path.join(directory, randomUUID() + '.tmp');
+      try {
+        await writeFile(temporary, text, { mode: 0o600 });
+        const retryDelays = [50, 100, 200, 400, 800];
+        for (let attempt = 0; ; attempt++) {
+          try { await rename(temporary, path.join(directory, name)); break; }
+          catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(code ?? '') || attempt >= retryDelays.length) throw error;
+            await delay(retryDelays[attempt]);
+          }
+        }
+      } catch (error) {
+        await rm(temporary, { force: true }).catch(() => {});
+        throw error;
+      }
+    });
+    writes.set(name, saved);
+    try { await saved; }
+    finally { if (writes.get(name) === saved) writes.delete(name); }
   }
   function put(args: { id: string; index: number; chunk: string }) {
     for (const [id, transfer] of transfers) if (Date.now() - transfer.time > 300000) transfers.delete(id);
@@ -45,19 +65,5 @@ export async function createPublishingStore(dataDir: string) {
     transfers.delete(id);
     return JSON.parse(transfer.chunks.join(''));
   }
-  function articleFile(key = 'default'): string {
-    if (!/^[a-zA-Z0-9-]{1,80}$/.test(key)) throw Error('无效的发布稿标识');
-    return 'article-' + key + '.json';
-  }
-  async function legacyDrafts() {
-    const drafts = [];
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const key = /^article-([a-zA-Z0-9-]{1,80})\.json$/.exec(entry.name)?.[1];
-      if (!entry.isFile() || !key) continue;
-      const modified = (await stat(path.join(directory, entry.name))).mtime.toISOString();
-      drafts.push({ key, modified });
-    }
-    return drafts.sort((a, b) => b.modified.localeCompare(a.modified));
-  }
-  return { load, save, serialize, put, consume, articleFile, legacyDrafts, clear: () => transfers.clear() };
+  return { load, save, serialize, put, consume, clear: () => transfers.clear() };
 }

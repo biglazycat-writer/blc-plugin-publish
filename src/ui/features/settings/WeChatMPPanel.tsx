@@ -1,8 +1,10 @@
-import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
-import { Check, Globe, Plus, Save, TestTube2, Network, X } from 'lucide-react'
+import { forwardRef, lazy, Suspense, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { Check, FolderOpen, Globe, Plus, Save, TestTube2, Network, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { publishingApi, sdk } from '../../bridge/publishing-api'
 import type { WeChatMPConfig, WeChatMPEgressIP } from '../../types/models'
+import { LoadingBar } from '../../LoadingBar'
+const WeChatMaterialLibrary = lazy(() => import('../materials/WeChatMaterialLibrary').then(module => ({ default: module.WeChatMaterialLibrary })))
 
 // 公众号开发接口管理已于 2025-12 迁移到「微信开发者平台」。开发者先到控制台
 // 首页（business+dev 标签）点击「公众号」进入项目，再切到「开发」标签查看
@@ -22,8 +24,10 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
   const [defaultAuthor, setDefaultAuthor] = useState('')
   const [authorDraft, setAuthorDraft] = useState('')
   const [loading, setLoading] = useState(true)
+  const [materialsOpen, setMaterialsOpen] = useState(false)
   const [testing, setTesting] = useState(false)
   const [saving, setSaving] = useState(false)
+  const saveRequest = useRef<Promise<WeChatMPConfig> | null>(null)
   const [detectingIP, setDetectingIP] = useState(false)
   const [egressIP, setEgressIP] = useState<WeChatMPEgressIP | null>(null)
   const [message, setMessage] = useState('')
@@ -58,6 +62,10 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
   }, [])
 
   async function handleSave() {
+    if (saveRequest.current) {
+      await saveRequest.current
+      return
+    }
     if (!dirty) return
     if (!appID.trim()) {
       setError(t('wechatmp.appIdRequired'))
@@ -67,7 +75,7 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
     setError('')
     setMessage('')
     try {
-      const updated = await publishingApi.saveWeChatMPConfig(
+      saveRequest.current = publishingApi.saveWeChatMPConfig(
         {
           app_id: appID.trim(),
           app_secret: appSecret.trim(),
@@ -81,13 +89,14 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
         },
         false
       )
-      setConfig(updated)
+      setConfig(await saveRequest.current)
       setAppSecret('') // 保存后清空密钥输入框
       setMessage(t('wechatmp.saved'))
     } catch (err) {
       setError(err instanceof Error ? err.message : t('wechatmp.saveFailed'))
       throw err
     } finally {
+      saveRequest.current = null
       setSaving(false)
     }
   }
@@ -151,11 +160,7 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
   }
 
   if (loading) {
-    return (
-      <div className="settingsPanel">
-        <p className="settingsHint">{t('wechatmp.loading')}</p>
-      </div>
-    )
+    return <LoadingBar label={t('wechatmp.loading')} />
   }
 
   return (
@@ -166,6 +171,9 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
             <h3>{t('wechatmp.credentials.title')}</h3>
             <p>{t('wechatmp.credentials.subtitle')}</p>
           </div>
+          <button type="button" className="lbBtn" disabled={!secretReady || dirty || saving} title={dirty ? '请先保存账号设置' : secretReady ? undefined : '请先配置 AppID 和 AppSecret'} onClick={() => setMaterialsOpen(true)}>
+            <FolderOpen size={15} />素材库
+          </button>
         </div>
 
         <label className="lbField">
@@ -276,12 +284,12 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
           : <ul className="authorList">
               {authors.map(name => <li className="authorItem" key={name} data-default={defaultAuthor === name || undefined}>
                 <label className="authorPick">
-                  <input type="radio" name="default-author" checked={defaultAuthor === name}
+                  <input type="radio" name="default-author" checked={defaultAuthor === name} disabled={saving}
                     onChange={() => setDefaultAuthor(name)} />
                   <span>{name}</span>
                 </label>
                 {defaultAuthor === name && <em>{t('wechatmp.authors.default')}</em>}
-                <button type="button" className="authorRemove" aria-label={t('wechatmp.authors.remove', { name })}
+                <button type="button" className="authorRemove" aria-label={t('wechatmp.authors.remove', { name })} disabled={saving}
                   onClick={() => removeAuthor(name)}><X size={14} /></button>
               </li>)}
             </ul>}
@@ -320,6 +328,7 @@ export const WeChatMPPanel = forwardRef<WeChatMPPanelHandle, { onDirtyChange?: (
           <p className="settingsHint">{t('wechatmp.guide.step4')}</p>
         </div>
       </section>
+      {materialsOpen && <Suspense fallback={<LoadingBar label="正在打开素材库" />}><WeChatMaterialLibrary onClose={() => setMaterialsOpen(false)} /></Suspense>}
     </div>
   )
 })

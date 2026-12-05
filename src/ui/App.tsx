@@ -3,16 +3,18 @@ import { createRoot } from 'react-dom/client';
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { readDocument, type DocumentTarget } from 'blc-plugin-sdk';
-import { Settings2 } from 'lucide-react';
+import { ArrowLeft, FolderOpen, Settings2 } from 'lucide-react';
 import writing from './i18n/zh-CN/writing.json';
 import settings from './i18n/zh-CN/settings.json';
 import common from './i18n/zh-CN/common.json';
 import type { PublishDraft } from './features/writing/modals/WeChatPublishModal';
 import type { WeChatMPPanelHandle } from './features/settings/WeChatMPPanel';
 import { sdk, invoke, transfer, readArticleRecord } from './bridge/publishing-api';
+import { LoadingBar } from './LoadingBar';
 
 const WeChatPublishModal = lazy(() => import('./features/writing/modals/WeChatPublishModal').then(module => ({ default: module.WeChatPublishModal })));
 const WeChatMPPanel = lazy(() => import('./features/settings/WeChatMPPanel').then(module => ({ default: module.WeChatMPPanel })));
+const WeChatMaterialLibrary = lazy(() => import('./features/materials/WeChatMaterialLibrary').then(module => ({ default: module.WeChatMaterialLibrary })));
 await i18next.use(initReactI18next).init({
   lng: 'zh-CN', fallbackLng: 'zh-CN',
   resources: { 'zh-CN': { writing, settings, common } },
@@ -20,41 +22,6 @@ await i18next.use(initReactI18next).init({
 });
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
-
-function OldDrafts() {
-  const [drafts, setDrafts] = useState<{ key: string; modified: string }[] | null>(null);
-  const [busy, setBusy] = useState<string>();
-  const [error, setError] = useState('');
-  const list = async () => {
-    setBusy('list'); setError('');
-    try { setDrafts(await invoke('legacy.list')); }
-    catch (error) { setError(errorText(error)); }
-    finally { setBusy(undefined); }
-  };
-  const download = async (key: string) => {
-    setBusy(key); setError('');
-    try {
-      const draft = await readArticleRecord<{ articleText?: string; publishTitle?: string }>('legacy.read', key);
-      if (typeof draft.articleText !== 'string') throw new Error('这个旧版发布稿没有可导出的正文');
-      const url = URL.createObjectURL(new Blob([draft.articleText], { type: 'text/markdown;charset=utf-8' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = (draft.publishTitle?.replace(/[<>:"/\\|?*]/g, '_').trim().slice(0, 100) || '公众号发布稿') + '.md';
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (error) { setError(errorText(error)); }
-    finally { setBusy(undefined); }
-  };
-  return <section className="publisherOldDrafts">
-    <h2>旧版发布稿</h2>
-    <button type="button" onClick={() => void list()} disabled={!!busy}>查看可导出的发布稿</button>
-    {error && <p role="alert">{error}</p>}
-    {drafts && (drafts.length ? <ul>{drafts.map(draft => <li key={draft.key}>
-      <time dateTime={draft.modified}>{new Date(draft.modified).toLocaleString('zh-CN')}</time>
-      <button type="button" disabled={!!busy} onClick={() => void download(draft.key)}>导出 Markdown</button>
-    </li>)}</ul> : <p>没有旧版发布稿</p>)}
-  </section>;
-}
 
 function AccountSettings() {
   const account = useRef<WeChatMPPanelHandle>(null);
@@ -69,7 +36,6 @@ function AccountSettings() {
   return <div className="accountSettings">
     {error && <p role="alert">{error}</p>}
     <WeChatMPPanel ref={account} onDirtyChange={dirtyChanged} />
-    <OldDrafts />
   </div>;
 }
 
@@ -80,8 +46,14 @@ function PublicationPanel({ target }: { target: DocumentTarget }) {
   const [error, setError] = useState('');
   const [saveError, setSaveError] = useState('');
   const [notice, setNotice] = useState('');
-  const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const [retry, setRetry] = useState(0);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [materialsOpen, setMaterialsOpen] = useState(false);
+  const [accountError, setAccountError] = useState('');
+  const [returning, setReturning] = useState(false);
+  const account = useRef<WeChatMPPanelHandle>(null);
+  const accountDirty = useRef(false);
+  const settingsButton = useRef<HTMLButtonElement>(null);
   const sourceRequest = useRef(0);
   const latest = useRef<PublishDraft>(undefined);
   const lastSaved = useRef<PublishDraft>(undefined);
@@ -90,7 +62,7 @@ function PublicationPanel({ target }: { target: DocumentTarget }) {
 
   useEffect(() => {
     let active = true;
-    void readArticleRecord<PublishDraft>('article.settings.read').then(value => {
+    void readArticleRecord<PublishDraft>().then(value => {
       if (active) setDraft(value);
     }).catch(error => { if (active) setError(errorText(error)); });
     return () => { active = false; };
@@ -132,6 +104,18 @@ function PublicationPanel({ target }: { target: DocumentTarget }) {
     return () => { sourceRequest.current++; controller.abort(); unsubscribe(); };
   }, [target, retry]);
 
+  const reportDirty = useCallback(() => sdk.setState({}, accountDirty.current || latest.current !== lastSaved.current), []);
+  const accountChanged = useCallback((dirty: boolean) => {
+    if (accountDirty.current === dirty) return;
+    accountDirty.current = dirty;
+    void reportDirty().catch(error => setAccountError(errorText(error)));
+  }, [reportDirty]);
+
+  const saveAccount = useCallback(async () => {
+    await account.current?.save();
+    accountDirty.current = false;
+  }, []);
+
   const persist = useCallback(() => {
     clearTimeout(pendingSave.current);
     const task = saveQueue.current.catch(() => {}).then(async () => {
@@ -141,13 +125,16 @@ function PublicationPanel({ target }: { target: DocumentTarget }) {
         await invoke('article.settings.save', { transferId: await transfer(value) });
         lastSaved.current = value;
       }
-      await sdk.setState({}, false);
+      await reportDirty();
     });
     saveQueue.current = task;
     void task.catch(error => setSaveError(errorText(error)));
     return task;
-  }, []);
-  useEffect(() => sdk.onSave(persist), [persist]);
+  }, [reportDirty]);
+  useEffect(() => sdk.onSave(async () => {
+    await saveAccount();
+    await persist();
+  }), [persist, saveAccount]);
   useEffect(() => () => clearTimeout(pendingSave.current), []);
 
   const changed = useCallback((value: PublishDraft) => {
@@ -161,10 +148,24 @@ function PublicationPanel({ target }: { target: DocumentTarget }) {
       latest.current = previous;
       return;
     }
-    void sdk.setState({}, true).catch(error => setSaveError(errorText(error)));
+    void reportDirty().catch(error => setSaveError(errorText(error)));
     clearTimeout(pendingSave.current);
     pendingSave.current = setTimeout(() => { void persist(); }, 500);
-  }, [persist]);
+  }, [persist, reportDirty]);
+
+  const returnToPreview = async () => {
+    setReturning(true);
+    setAccountError('');
+    try {
+      await saveAccount();
+      setAccountOpen(false);
+      void reportDirty().catch(error => setSaveError(errorText(error)));
+    } catch {
+      // The settings form displays the save error.
+    } finally {
+      setReturning(false);
+    }
+  };
 
   const checkCurrent = async () => {
     setNotice('');
@@ -177,19 +178,43 @@ function PublicationPanel({ target }: { target: DocumentTarget }) {
     return false;
   };
 
-  return <main className="publisher publisherInEditor">
-    <div className="publisherHeaderAction" ref={setActions} />
-    {error && <p className="settingsErr" role="alert">{error} <button type="button" onClick={() => setRetry(value => value + 1)}>重新读取</button></p>}
-    {saveError && <p className="settingsErr" role="alert">{saveError} <button type="button" onClick={() => void persist()}>重试保存设置</button></p>}
-    {notice && <p className="publisherNotice" role="status">{notice}</p>}
-    {source && draft
-      ? <WeChatPublishModal open markdownText={source.content} title={source.title} draft={draft} onDraftChange={changed}
-          updating={updating || !!error} checkCurrent={checkCurrent} publishActionTarget={actions}
-          settingsAction={<button type="button" className="publisherUtility" onClick={() => {
-            void sdk.views.open('settings').catch(error => setSaveError(errorText(error)));
-          }}><Settings2 size={14} />账号设置</button>} />
-      : !error && <p className="publisherLoading" role="status">正在读取原文…</p>}
-  </main>;
+  useEffect(() => {
+    if (!accountOpen && settingsButton.current && document.activeElement === document.body) settingsButton.current.focus();
+  }, [accountOpen]);
+
+  return <>
+    <main className="publisher publisherInEditor" inert={accountOpen || materialsOpen} data-account-open={accountOpen}>
+      {error && <p className="settingsErr" role="alert">{error} <button type="button" onClick={() => setRetry(value => value + 1)}>重新读取</button></p>}
+      {saveError && <p className="settingsErr" role="alert">{saveError} <button type="button" onClick={() => void persist()}>重试保存设置</button></p>}
+      {notice && <p className="publisherNotice" role="status">{notice}</p>}
+      {source && draft
+        ? <WeChatPublishModal open markdownText={source.content} title={source.title} draft={draft} onDraftChange={changed}
+            updating={updating || !!error} checkCurrent={checkCurrent} accountSettingsOpen={accountOpen}
+            materialsAction={<button type="button" className="publisherUtility" onClick={() => setMaterialsOpen(true)}><FolderOpen size={14} />素材库</button>}
+            settingsAction={<button type="button" className="publisherUtility" ref={settingsButton} onClick={() => {
+              setAccountError('');
+              setAccountOpen(true);
+            }}>
+              <Settings2 size={14} />账号设置
+            </button>} />
+        : <LoadingBar active={!error} label="正在读取原文" />}
+    </main>
+    {materialsOpen && <Suspense fallback={<LoadingBar label="正在打开素材库" />}><WeChatMaterialLibrary onClose={() => setMaterialsOpen(false)} /></Suspense>}
+    {accountOpen && <section className="publisherAccountView" aria-label="公众号账号设置">
+      <div className="publisherAccountHeader">
+        <button type="button" className="publisherUtility" autoFocus disabled={returning} onClick={() => void returnToPreview()}>
+          <ArrowLeft size={16} />返回预览
+        </button>
+        <h1>公众号账号设置</h1>
+      </div>
+      <div className="accountSettings">
+        {accountError && <p className="settingsErr" role="alert">{accountError}</p>}
+        <Suspense fallback={<LoadingBar label="正在加载账号设置" />}>
+          <WeChatMPPanel ref={account} onDirtyChange={accountChanged} />
+        </Suspense>
+      </div>
+    </section>}
+  </>;
 }
 
 const view = await sdk.context();
@@ -206,7 +231,7 @@ function App() {
     void sdk.ready().catch(() => {});
     return unsubscribe;
   }, []);
-  return <Suspense fallback={<p role="status">正在加载公众号插件…</p>}>
+  return <Suspense fallback={<LoadingBar label="正在加载公众号插件" />}>
     {view.viewId === 'settings' ? <AccountSettings /> : target ? <PublicationPanel target={target} /> : <p role="alert">请在文章编辑器中打开公众号预览</p>}
   </Suspense>;
 }

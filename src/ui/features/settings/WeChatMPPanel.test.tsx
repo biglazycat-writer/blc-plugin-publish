@@ -27,6 +27,26 @@ async function edit(input: HTMLInputElement, text: string) {
   });
 }
 
+it('uses a top loading bar for account configuration and stops it on failure', async () => {
+  let fail!: (error: Error) => void;
+  bridge.getWeChatMPConfig.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+  await act(async () => root.render(<WeChatMPPanel />));
+  expect(element.querySelector('[role=progressbar]')?.getAttribute('aria-label')).toBe('wechatmp.loading');
+  expect(element.textContent).toBe('');
+  await act(async () => fail(new Error('账号配置读取失败')));
+  expect(element.querySelector('[role=progressbar]')).toBeNull();
+  expect(element.querySelector('[role=alert]')?.textContent).toBe('账号配置读取失败');
+});
+
+it('offers the material library after credentials are saved and requires saving account edits first', async () => {
+  await act(async () => root.render(<WeChatMPPanel />));
+  const library = [...element.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === '素材库')!;
+  expect(library.disabled).toBe(false);
+  await edit(element.querySelector<HTMLInputElement>('input[type=text]')!, 'wx-other');
+  expect(library.disabled).toBe(true);
+  expect(library.title).toBe('请先保存账号设置');
+});
+
 describe('account settings save contract', () => {
   it('groups the actions separately from the proxy field and keeps connection actions disabled for unsaved settings', async () => {
     await act(async () => root.render(<WeChatMPPanel />));

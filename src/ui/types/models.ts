@@ -10,6 +10,9 @@ export interface WeChatMPConfig {
   authors: string[]
   /** 新建草稿时默认填入的作者，必须是 authors 里的一项。 */
   default_author: string
+  /** 常用阅读原文地址与新文章默认地址，兼容旧账号配置。 */
+  source_urls?: string[]
+  default_source_url?: string
   last_verified_at: string
   last_error: string
 }
@@ -52,6 +55,8 @@ export interface WeChatMPImageResult {
 export interface WeChatMPDraftInput {
   title: string
   author: string
+  /** Clicking 阅读原文 opens this optional HTTP(S) URL. */
+  content_source_url?: string
   /** Article HTML. Body images keep their original srcs here; the backend rewires them to CDN URLs. */
   content: string
   digest: string

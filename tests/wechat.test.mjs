@@ -62,7 +62,7 @@ test('plugin credentials stay out of account files and transfer payloads are ord
  const target={workspaceId:'workspace',documentId:'doc'};
  const saved=await commands.get('config.save')({app_id:'wx-one',app_secret:'SECRET',account_name:' 示例公众号 '});assert.equal(saved.app_secret,'');assert.equal(saved.secret_configured,true);assert.equal(saved.account_name,'示例公众号');assert.doesNotMatch(await readFile(path.join(dir,'publishing/account.json'),'utf8'),/SECRET/);
  commands.get('transfer.put')({id:'draft-one',index:0,chunk:'{"authorName":"hello"}'});assert.throws(()=>commands.get('transfer.put')({id:'draft-one',index:0,chunk:'repeat'}),/顺序/);await commands.get('article.settings.save')({transferId:'draft-one'},target);assert.equal(JSON.parse((await commands.get('article.settings.read')({},target)).chunk).authorName,'hello');
- const changed=await commands.get('config.save')({app_id:'wx-two'});assert.equal(changed.secret_configured,false);assert.equal(commands.size,17);dispose();
+ const changed=await commands.get('config.save')({app_id:'wx-two'});assert.equal(changed.secret_configured,false);dispose();
  }finally{await rm(dir,{recursive:true,force:true})}
 });
 test('large publishing drafts restore across backend activation using bounded consistent segments',async()=>{

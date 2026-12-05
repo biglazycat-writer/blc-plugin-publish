@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import plugin from '../dist/main.js';
@@ -36,12 +36,12 @@ test('publishing settings are scoped by workspace and document and exclude any s
   assert.deepEqual(JSON.parse((await read({}, { ...target, workspaceId: 'other' })).chunk), {});
 });
 
-test('legacy local drafts can still be listed and read without seeding a new draft', async t => {
-  const { commands, directory } = await fixture(t);
-  const old = { articleText: '旧稿内容', publishTitle: '旧稿' };
-  await writeFile(path.join(directory, 'article-old.json'), JSON.stringify(old));
-  assert.deepEqual((await commands.get('legacy.list')()).map(draft => draft.key), ['old']);
-  assert.deepEqual(JSON.parse((await commands.get('legacy.read')({ draftKey: 'old' })).chunk), old);
+test('the manifest matches the registered commands and omits legacy drafts', async t => {
+  const { commands } = await fixture(t);
+  const { biglazycat } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.deepEqual(new Set(biglazycat.contributes.commands.map(command => command.id)), new Set(commands.keys()));
+  assert.equal(commands.has('legacy.list'), false);
+  assert.equal(commands.has('legacy.read'), false);
 });
 
 test('the palette exposes the editor preview command and account settings', async () => {

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#fff;color:#191919;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+.wxArticle{width:min(calc(100% - 40px),677px);margin:0 auto;padding:22px 0 92px;overflow-wrap:anywhere}
+.wxArticleHeader{margin-bottom:30px}
+.wxArticleTitle{margin:0;font-size:24px;line-height:1.4;font-weight:700;letter-spacing:0}
+.wxArticleMeta{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin-top:11px;font-size:15px;line-height:1.45;color:#808080}
+.wxAccount{color:#576b95}
+.wxPreviewTime{white-space:nowrap}
+.wxMobileBar{display:none}
+.wxReaderBar{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #ededed}
+.wxReaderInner{width:min(calc(100% - 40px),677px);min-height:66px;margin:0 auto;display:flex;align-items:center;gap:20px;font-size:13px}
+.wxReaderAccount{display:flex;flex:1;min-width:0;align-items:center;gap:9px;font-size:14px;color:#576b95}
+.wxReaderName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wxReaderAvatar{display:block;flex:none;width:30px;height:30px;padding:6px;border-radius:50%;background:#f2f2f2;color:#9a9a9a}
+.wxReaderActions{display:flex;align-items:center;gap:22px;white-space:nowrap}
+.wxReaderAction{display:grid;justify-items:center;gap:3px;font-size:12px;line-height:1.25;color:#7a7a7a}
+.wxReaderIcon{display:block;width:21px;height:21px}
+.wxEmpty{margin:42px 0;color:#777;text-align:center;font-size:14px}
+/* 预览里的滚动条是模拟器自己的，别用系统那条粗的 */
+html{scrollbar-width:thin;scrollbar-color:#dcdcdc transparent}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:#dcdcdc;border-radius:4px}
+::-webkit-scrollbar-track{background:transparent}
+@media(max-width:519px){
+  .wxMobileBar{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;padding:0 16px;height:45px;background:#fff;font-size:25px;z-index:1}
+  .wxArticle{width:calc(100% - 32px);padding-top:16px;padding-bottom:90px}
+  .wxArticleTitle{font-size:24px;line-height:1.4;font-weight:500}
+  .wxArticleMeta{margin-top:12px}
+  .wxArticleHeader{margin-bottom:32px}
+  .wxReaderInner{width:calc(100% - 32px);min-height:59px;gap:8px}
+  .wxReaderAccount{font-size:14px;font-weight:600}
+  .wxReaderAvatar{display:block;flex:none;width:32px;height:32px;padding:6px;border-radius:50%;background:#f2f2f2;color:#999}
+  .wxReaderActions{display:grid;grid-auto-flow:column;grid-auto-columns:44px;gap:3px;font-size:11px;line-height:16px}
+  .wxReaderAction{display:grid;justify-items:center;gap:2px}
+  .wxReaderIcon{display:block;width:24px;height:24px}
+}
+</style></head><body>
+<div class="wxMobileBar" aria-hidden="true"><span>‹</span><span>···</span></div>
+<main class="wxArticle">
+<header class="wxArticleHeader" hidden></header>
+<div class="wxArticleBody"></div>
+</main>
+<footer class="wxReaderBar" aria-hidden="true"><div class="wxReaderInner">
+<span class="wxReaderAccount"></span>
+<span class="wxReaderActions"></span>
+</div></footer>
+</body></html>

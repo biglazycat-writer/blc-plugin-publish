@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import { buildWeChatThemeCss, getWeChatTheme, WECHAT_THEMES } from './wechat-themes'
-import { splitLeadingTitle } from './wechat-export'
+import { cleanTitleText, splitLeadingTitle } from './wechat-export'
 
 describe('splitLeadingTitle', () => {
   it('把文首的一级标题摘出来，正文里不再保留这一行', () => {
@@ -24,6 +24,30 @@ describe('splitLeadingTitle', () => {
   it('没有标题的正文原样返回 null', () => {
     expect(splitLeadingTitle('')).toBeNull()
     expect(splitLeadingTitle('   \n\n')).toBeNull()
+  })
+
+  it('标题里的 Markdown 标记不会带进发布标题', () => {
+    // 作者把整行标题写成粗体：`# **下午三点的那杯咖啡…**`
+    expect(splitLeadingTitle('# **下午三点的那杯咖啡，偷走了你多少睡眠？**\n\n正文')).toEqual({
+      title: '下午三点的那杯咖啡，偷走了你多少睡眠？',
+      body: '正文',
+    })
+    expect(splitLeadingTitle('# ***粗斜体标题***\n正文')?.title).toBe('粗斜体标题')
+    expect(splitLeadingTitle('# ~~旧标题~~\n正文')?.title).toBe('旧标题')
+    expect(splitLeadingTitle('# `代码标题`\n正文')?.title).toBe('代码标题')
+  })
+})
+
+describe('cleanTitleText', () => {
+  it('清掉标题里的粗体 / 删除线 / 行内代码标记', () => {
+    expect(cleanTitleText('**下午三点的那杯咖啡，偷走了你多少睡眠？**')).toBe('下午三点的那杯咖啡，偷走了你多少睡眠？')
+    expect(cleanTitleText('## **标题**')).toBe('标题')
+    expect(cleanTitleText('  ** 前后都有空格 **  ')).toBe('前后都有空格')
+  })
+
+  it('不误伤正文里本来就有的下划线与乘号', () => {
+    expect(cleanTitleText('snake_case 与 2*3 的写法')).toBe('snake_case 与 2*3 的写法')
+    expect(cleanTitleText('C# 与 F#')).toBe('C# 与 F#')
   })
 })
 

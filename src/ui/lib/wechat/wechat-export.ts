@@ -43,6 +43,9 @@ import { COLLAPSIBLE_DEFAULT_SUMMARY, calloutStyle } from '../rich-blocks'
 import { blockClasses } from '../editor-themes/block-classes'
 import { columnWidthsForRows, columnWidthsToPercent } from '../table-columns'
 import { escapeTocLabel, isTocMarker, tocHtml, type TocEntry } from '../toc'
+import type { ChapterIcon, ChapterIconSettings } from '../../../chapter-icon-types'
+import { chapterIconOrder, chapterIconSettings, chapterIconSource } from './chapter-icons'
+import { bodyMaterialLayout, type MaterialInsertion } from './body-materials'
 
 type PMNode = Record<string, unknown>
 type PMMark = Record<string, unknown>
@@ -97,16 +100,29 @@ interface RenderContext {
   mermaidPngs?: Map<string, MermaidPng>
   primaryHeadingLevel?: number
   tocEntries?: TocEntry[]
-  /** 一级标题前的章节记号（`01` / `///`），由主题或发布面板决定。 */
+  /** 一级标题的章节记号与装饰样式，由主题或发布面板决定。 */
   sectionMark?: WeChatSectionMark
   sectionAccent?: string
   sectionDivider?: string
+  /** 上标 / 下标的文字颜色，默认取强调色（见 `wechat-themes.ts` 的 `supSubColor`）。 */
+  supSubColor?: string
   /** 章节序号累加器，按渲染顺序自增。 */
   sectionNumber?: { value: number }
+  chapterIcons?: readonly ChapterIcon[]
+  chapterIcon?: ChapterIconSettings
+  orderedChapterIcons?: readonly ChapterIcon[]
+  /** 插在正文里的素材库图片，已经对位到具体的正文块；不进文稿，见 body-materials.ts。 */
+  bodyMaterials?: readonly MaterialInsertion[]
 }
 
 const SECTION_MARK_GAP = 11
 const DEFAULT_SECTION_DIVIDER = '#dcdfe3'
+
+/** 色块标题里文字的大小：各主题的一级标题都是正文的 1.375 倍，按这个比例算出来约为正文的 0.8 倍。 */
+const SECTION_BADGE_FONT_SCALE = 0.6
+
+/** 自动编号的记号：标题里原有的编号会被去掉，换成按章节顺序累加的序号。 */
+const isAutoNumbered = (mark: WeChatSectionMark | undefined) => mark === 'number' || mark === 'number-stacked' || mark === 'badge'
 
 /**
  * 一级标题的章节记号。
@@ -115,7 +131,7 @@ const DEFAULT_SECTION_DIVIDER = '#dcdfe3'
  * 用 flex 排一行：记号 / 1px 竖线 / 标题。竖线由标题那一格的 `border-left` 画出来 ——
  * 它自然跟着文字行高走，不用给一个写死的高度，多行标题也不会断掉。
  */
-function sectionMarkHtml(mark: Exclude<WeChatSectionMark, 'none'>, index: number, accent: string): string {
+function sectionMarkHtml(mark: 'number' | 'slash', index: number, accent: string): string {
   const badge = mark === 'number'
     ? String(index).padStart(2, '0')
     : '///'
@@ -125,6 +141,34 @@ function sectionMarkHtml(mark: Exclude<WeChatSectionMark, 'none'>, index: number
     ? `flex:none;margin-right:${SECTION_MARK_GAP}px;color:${accent};font-size:0.8em;font-weight:800;letter-spacing:0.5px;`
     : `flex:none;margin-right:${SECTION_MARK_GAP}px;color:${accent};font-size:0.95em;font-weight:800;text-shadow:0.5px 0 0 currentColor;`
   return `<span style="${badgeStyle}">${badge}</span>`
+}
+
+const HEADING_NUMBER = '(?:[0-9０-９]+|[〇零一二三四五六七八九十百千两]+)'
+const HEADING_NUMBER_PREFIX = new RegExp(
+  `^\\s*(?:${HEADING_NUMBER}(?:[、)）]|[.．](?![0-9０-９]))|\\(${HEADING_NUMBER}\\)|（${HEADING_NUMBER}）)\\s*`,
+  'u',
+)
+
+/** 自动编号时只清理标题前缀，跨文本节点保留行内格式，不修改原文。 */
+function stripHeadingNumber(node: PMNode): PMNode {
+  const content = (node.content as PMNode[] | undefined) ?? []
+  let leadingText = ''
+  for (const child of content) {
+    if (child.type !== 'text') break
+    leadingText += (child.text as string | undefined) ?? ''
+  }
+  const prefix = HEADING_NUMBER_PREFIX.exec(leadingText)?.[0]
+  if (!prefix || !leadingText.slice(prefix.length).trim()) return node
+
+  let remaining = prefix.length
+  const trimmed = content.flatMap(child => {
+    if (!remaining) return [child]
+    const text = (child.text as string | undefined) ?? ''
+    const removed = Math.min(remaining, text.length)
+    remaining -= removed
+    return removed === text.length ? [] : [{ ...child, text: text.slice(removed) }]
+  })
+  return { ...node, content: trimmed }
 }
 
 function firstBodyBlock(content: PMNode[]): number {
@@ -139,10 +183,27 @@ function normalizeTitle(text: string): string {
   return text.normalize('NFC').trim().replace(/\s+/gu, ' ')
 }
 
+/** 标题里成对出现的 Markdown 行内标记：粗体、粗斜体、下划线强调、删除线、行内代码。 */
+const TITLE_INLINE_MARKS = /\*\*\*|\*\*|___|__|~~|`/gu
+/** 单个 `*` / `_` 只有贴在两端时才当标记（`snake_case`、`2*3` 这类词不动）。 */
+const TITLE_EDGE_MARKS = /^[\s*_]+|[\s*_]+$/gu
+/** 标题若来自一整行原文，行首的 `#` 也要去掉。 */
+const TITLE_HEADING_MARKS = /^\s*#{1,6}\s*/u
+
+/**
+ * 发布标题是公众号的纯文本字段，Markdown 标记必须清掉。
+ *
+ * 文章第一块内容常常就是加粗的标题（`# **下午三点的那杯咖啡…**`），作者也可能把整行
+ * 写成粗体。以前把捕获到的文字原样填进标题，读者在手机里看到的就是一对星号。
+ */
+export function cleanTitleText(text: string): string {
+  return normalizeTitle(text.replace(TITLE_HEADING_MARKS, '').replace(TITLE_INLINE_MARKS, '').replace(TITLE_EDGE_MARKS, ''))
+}
+
 export function leadingWeChatTitle(doc: PMNode): string {
   const content = (doc.content as PMNode[] | undefined) ?? []
   const first = content[firstBodyBlock(content)]
-  return first?.type === 'heading' && headingLevel(first) === 1 ? normalizeTitle(extractText(first)) : ''
+  return first?.type === 'heading' && headingLevel(first) === 1 ? cleanTitleText(extractText(first)) : ''
 }
 
 /** 文首一级标题：行首允许空行，`#` 后必须有空格，标题后可以带收尾的 `#`。 */
@@ -158,7 +219,7 @@ const LEADING_H1 = /^(?:[ \t]*\r?\n)*#[ \t]+(.+?)[ \t]*#*[ \t]*(?:\r?\n|$)/u
 export function splitLeadingTitle(source: string): { title: string; body: string } | null {
   const match = LEADING_H1.exec(source)
   if (!match) return null
-  const title = normalizeTitle(match[1])
+  const title = cleanTitleText(match[1])
   if (!title) return null
   return { title, body: source.slice(match[0].length).replace(/^(?:[ \t]*\r?\n)+/u, '') }
 }
@@ -166,7 +227,7 @@ export function splitLeadingTitle(source: string): { title: string; body: string
 /** Generate inline-styled Official Account body HTML from ProseMirror JSON. */
 export function exportWechatHtmlFromJson(
   doc: Record<string, unknown>,
-  theme: Pick<WeChatTheme, 'css' | 'accent' | 'style' | 'sectionMark' | 'sectionDivider'>,
+  theme: Pick<WeChatTheme, 'css' | 'accent' | 'style' | 'sectionMark' | 'sectionDivider' | 'supSubColor'>,
   styleOverrides?: WeChatStyleOverrides,
   ctx: RenderContext = {},
 ): string {
@@ -174,12 +235,20 @@ export function exportWechatHtmlFromJson(
   if (firstBodyBlock(content) === -1) return ''
   // 发布面板的「章节记号」优先于主题默认值；两者都没有就不加记号。
   const sectionMark = styleOverrides?.sectionMark ?? theme.sectionMark ?? 'none'
+  const accent = styleOverrides?.accentColor || theme.accent || '#53647b'
   const body = generateStructuralHtml(content, {
     ...ctx,
     sectionMark,
-    sectionAccent: styleOverrides?.accentColor || theme.accent || '#53647b',
+    sectionAccent: accent,
+    // 上标 / 下标要有自己的颜色：正文里一个 `H^2^O` 的 2、`a~n~` 的 n 如果和正文同色，
+    // 读者只会当成排版抖动。默认跟强调色走（和标题、链接同一个色系），黑白留白这类
+    // 强调色与正文几乎同色的主题，由主题自己的 `supSubColor` 顶掉。作者在编辑器里
+    // 手动给上标设过颜色时，那段文字外面还套着一层 `span style="color:…"`，以作者的为准。
+    supSubColor: styleOverrides?.accentColor || theme.supSubColor || accent,
     sectionDivider: theme.sectionDivider || DEFAULT_SECTION_DIVIDER,
     sectionNumber: { value: 0 },
+    chapterIcon: styleOverrides?.chapterIcon,
+    orderedChapterIcons: chapterIconOrder(ctx.chapterIcons ?? [], styleOverrides?.chapterIcon),
   })
   if (!body) return ''
 
@@ -200,28 +269,81 @@ function weChatHeadingLevel(node: PMNode, primaryHeadingLevel: number): 1 | 2 {
   return headingLevel(node) <= primaryHeadingLevel ? 1 : 2
 }
 
+function iconHeadingHtml(inner: string, ctx: RenderContext): string {
+  const settings = chapterIconSettings(ctx.chapterIcon)
+  const icons = ctx.chapterIcons ?? []
+  const index = ctx.sectionNumber ? ctx.sectionNumber.value++ : 0
+  const fixed = icons.find(icon => icon.id === settings.iconId) ?? icons[0]
+  const ordered = ctx.orderedChapterIcons ?? icons
+  const icon = settings.mode === 'fixed' ? fixed : ordered[index % ordered.length]
+  const accent = ctx.sectionAccent || '#53647b'
+  // 下划线挂在文字块上；左右并排时这块还要靠 vertical-align 跟图标对齐，所以额外样式
+  // 由调用方注入，别在这里写死 display。
+  const title = (extra = '') =>
+    `<span style="display:inline-block;max-width:100%;${extra}${settings.underline ? `padding-bottom:8px;border-bottom:2px solid ${accent};` : ''}">${inner}</span>`
+  if (!icon) return `<h1 style="text-align:center;">${title()}</h1>`
+  const source = ctx.resolveImage ? ctx.resolveImage(chapterIconSource(icon, settings.opacity)) : icon.dataUrl
+  const image = (extra = '') => `<img src="${escapeHtml(source)}" alt="" width="${settings.size}" height="${settings.size}" style="display:block;width:${settings.size}px;height:${settings.size}px;max-width:100%;flex:none;${extra}"/>`
+  if (settings.position === 'left' || settings.position === 'right') {
+    // 这里刻意不用 `display:flex`：公众号的草稿编辑器会按自己的样式表重排标题，
+    // flex 一丢，图标就掉到单独一行、文字跟着左对齐，看着就是「图标和标题都没居中」。
+    // 改成纯行内布局 —— 图标和文字都是 inline-block，靠 vertical-align:middle 对齐，
+    // 整行由 h1 的 text-align:center 居中；浏览器和公众号里表现一致。
+    const inlineImage = (extra = '') =>
+      `<img src="${escapeHtml(source)}" alt="" width="${settings.size}" height="${settings.size}" style="display:inline-block;vertical-align:middle;width:${settings.size}px;height:${settings.size}px;max-width:100%;${extra}"/>`
+    const text = title('vertical-align:middle;')
+    const left = settings.position === 'left'
+    return `<h1 style="text-align:center;">${left ? inlineImage(`margin-right:${settings.gap}px;`) + text : text + inlineImage(`margin-left:${settings.gap}px;`)}</h1>`
+  }
+  // Real PNG + negative margin works without absolute positioning or CSS backgrounds.
+  const overlap = Math.max(0, Math.round(settings.size * 0.55) - settings.gap)
+  return `<h1 style="text-align:center;">${image('margin:0 auto;')}<span style="display:block;position:relative;margin-top:-${overlap}px;">${title()}</span></h1>`
+}
+
+/**
+ * 正文素材块（素材库图片）：和文稿里的图片块同一个外壳，主题的 `.pm-image-block` 规则同时命中。
+ * 素材不在文稿里，位置由发布面板按段落文字对位后传进来（见 body-materials.ts）。
+ */
+function materialSection(material: MaterialInsertion, ctx: RenderContext): string {
+  // 素材地址已经是微信图床上的最终地址，不经过 resolveImage：那张解析表是给本地图片换 data URL 用的。
+  const image = renderNode({ type: 'image', attrs: { src: material.url, alt: material.name } }, { ...ctx, resolveImage: undefined })
+  return `<section class="pm-block pm-image-block">${image}</section>`
+}
+
 function generateStructuralHtml(content: PMNode[], ctx: RenderContext): string {
   const parts: string[] = []
   const shallowest = content.reduce((level, node) => node.type === 'heading' ? Math.min(level, headingLevel(node)) : level, Infinity)
   const primaryHeadingLevel = Number.isFinite(shallowest) ? shallowest : 1
-  const scoped: RenderContext = { ...ctx, primaryHeadingLevel, tocEntries: tocEntriesFromDoc(content, primaryHeadingLevel) }
+  const scoped: RenderContext = { ...ctx, primaryHeadingLevel, tocEntries: tocEntriesFromDoc(content, primaryHeadingLevel, ctx.sectionMark) }
+  // 素材块按排列插在正文块之间；pending 取出排在下一个正文块前面的素材。
+  const layout = bodyMaterialLayout(content.length, ctx.bodyMaterials ?? [])
+  let cursor = 0
+  const pending = (): string => {
+    let html = ''
+    for (let entry = layout[cursor]; entry?.kind === 'material'; entry = layout[++cursor]) html += materialSection(entry.material, scoped)
+    return html
+  }
 
   for (const [index, node] of content.entries()) {
+    const before = pending()
     const rendered = renderNode(node, scoped)
-    if (!rendered) continue
-    parts.push(`<section class="${getTopLevelBlockClasses(node, index, primaryHeadingLevel)}">${rendered}</section>`)
+    cursor++
+    if (before) parts.push(before)
+    if (rendered) parts.push(`<section class="${getTopLevelBlockClasses(node, index, primaryHeadingLevel)}">${rendered}</section>`)
   }
+  const tail = pending()
+  if (tail) parts.push(tail)
 
   return parts.join('\n')
 }
 
 /** 目录按公众号正文的一级标题生成。 */
-function tocEntriesFromDoc(content: PMNode[], primaryHeadingLevel: number): TocEntry[] {
+function tocEntriesFromDoc(content: PMNode[], primaryHeadingLevel: number, sectionMark?: WeChatSectionMark): TocEntry[] {
   const entries: TocEntry[] = []
   for (const node of content) {
     if (node.type !== 'heading') continue
     if (weChatHeadingLevel(node, primaryHeadingLevel) !== 1) continue
-    const text = extractText(node).trim()
+    const text = extractText(isAutoNumbered(sectionMark) ? stripHeadingNumber(node) : node).trim()
     if (!text) continue
     entries.push({ label: escapeTocLabel(text) })
   }
@@ -265,12 +387,49 @@ function renderNode(node: PMNode, ctx: RenderContext): string {
 
   if (type === 'heading') {
     const level = weChatHeadingLevel(node, ctx.primaryHeadingLevel ?? 1)
-    const inner = renderInlineHtml(node, ctx)
+    const inlineNode = level === 1 && isAutoNumbered(ctx.sectionMark) ? stripHeadingNumber(node) : node
+    const inner = renderInlineHtml(inlineNode, ctx)
     const attrs = node.attrs as PMNode | undefined
+
+    if (level === 1 && ctx.sectionMark === 'icon') return iconHeadingHtml(inner, ctx)
+
+    if (level === 1 && ctx.sectionMark === 'bar') {
+      const accent = ctx.sectionAccent || '#53647b'
+      return `<h1 style="text-align:left;border-left:4px solid ${accent};padding-left:12px;">${inner}</h1>`
+    }
+
+    if (level === 1 && ctx.sectionMark === 'center-underline') {
+      const accent = ctx.sectionAccent || '#53647b'
+      return `<h1 style="text-align:center;"><span style="display:inline-block;max-width:100%;padding-bottom:8px;border-bottom:2px solid ${accent};">${inner}</span></h1>`
+    }
+
+    // 「堆叠序号」：粗横线在上、大号斜体序号、标题在下，整块靠右（黑白留白）。
+    // 序号和横线都必须写成真实节点：微信会过滤 counter() 和伪元素，换回其他记号
+    // 时也不会留下一条孤儿横线。横线直接挂在序号块的 border-top 上，避免留一个
+    // 空 span —— 微信的编辑器会把空元素清掉，那样横线就没了。
+    if (level === 1 && ctx.sectionMark === 'number-stacked' && ctx.sectionNumber) {
+      const index = (ctx.sectionNumber.value += 1)
+      const accent = ctx.sectionAccent || '#53647b'
+      return `<h1${renderBlockStyle(attrs)}>` +
+        `<span style="display:block;width:38%;margin-left:auto;padding-top:14px;border-top:4px solid ${accent};` +
+        `color:${accent};font-size:2.6em;font-style:italic;font-weight:800;line-height:1;letter-spacing:-0.02em;">${String(index).padStart(2, '0')}</span>` +
+        `<span style="display:block;margin-top:10px;">${inner}</span></h1>`
+    }
+
+    // 「色块标题」：序号、间隔点、标题同在一块强调色的圆角色块里，像一枚按钮。
+    // 只用行内块、底色和圆角 —— 公众号会丢 flex，这些都留得住。间隔是点自己的内边距，
+    // 标题换行时第二行不会被它顶出一个缩进。字色由主题样式按强调色的亮度给（见
+    // buildWeChatThemeCss 里的 .wx-section-badge），色块里的加粗、链接也跟着走。
+    if (level === 1 && ctx.sectionMark === 'badge' && ctx.sectionNumber) {
+      const index = (ctx.sectionNumber.value += 1)
+      return `<h1${renderBlockStyle(attrs)}>` +
+        `<span class="wx-section-badge" style="display:inline-block;padding:5px 12px;border-radius:6px;background-color:${ctx.sectionAccent || '#53647b'};font-size:${SECTION_BADGE_FONT_SCALE}em;">` +
+        `${String(index).padStart(2, '0')}<span style="padding:0 0.45em;">·</span>${inner}</span></h1>`
+    }
 
     // 章节标题（公众号正文的一级标题）：`01 │ 标题`。序号按渲染顺序累加，正文里
     // 出现几节就编到几号；没有主题记号时走下面的普通分支。
-    if (level === 1 && ctx.sectionMark && ctx.sectionMark !== 'none' && ctx.sectionNumber) {
+    if (level === 1 && (ctx.sectionMark === 'number' || ctx.sectionMark === 'slash') && ctx.sectionNumber) {
       const index = (ctx.sectionNumber.value += 1)
       const rules = ['display:flex', 'align-items:center', ...blockStyleRules(attrs)]
       const divider = ctx.sectionDivider || DEFAULT_SECTION_DIVIDER
@@ -410,7 +569,9 @@ function renderListItems(listNode: PMNode, ctx: RenderContext): string {
         .join('')
       return `<li>${inner}</li>`
     })
-    .join('\n')
+    // 绝不能带换行/缩进：浏览器会忽略 <ol> 里的空白文本节点，公众号的编辑器不会 ——
+    // 它把每个子节点都当成一项，于是 4 条列表变成 7 个序号（2、4、6 是空行）。
+    .join('')
 }
 
 function renderTable(tableNode: PMNode, ctx: RenderContext): string {
@@ -456,6 +617,8 @@ function renderInlineHtml(node: PMNode, ctx: RenderContext): string {
   const parts: string[] = []
   const content = node.content as PMNode[] | undefined
   if (!content) return ''
+  // 上标 / 下标的颜色：整个行内片段共用一个值，循环外算一次。
+  const supSubColor = ctx.supSubColor || '#53647b'
 
   for (let index = 0; index < content.length; index++) {
     const child = content[index] as PMNode
@@ -471,10 +634,14 @@ function renderInlineHtml(node: PMNode, ctx: RenderContext): string {
       let style = ''
       const textDecorations: string[] = []
       let hasCode = false
+      let bold = false
+      let italic = false
+      let superscript = false
+      let subscript = false
       for (const mark of marks) {
         const mt = mark.type as string
-        if (mt === 'bold') style += 'font-weight:700;'
-        if (mt === 'italic') style += 'font-style:italic;'
+        if (mt === 'bold') bold = true
+        if (mt === 'italic') italic = true
         if (mt === 'code') hasCode = true
         if (mt === 'underline') textDecorations.push('underline')
         if (mt === 'strike') textDecorations.push('line-through')
@@ -484,11 +651,8 @@ function renderInlineHtml(node: PMNode, ctx: RenderContext): string {
           if (attrs.color) style += `color:${mapColor(attrs.color as string)};`
         }
         if (mt === 'highlight') style += 'background:#fff3a3;padding:1px 3px;border-radius:2px;'
-        if (mt === 'superscript') style += 'vertical-align:super;font-size:0.8em;'
-        if (mt === 'subscript') style += 'vertical-align:sub;font-size:0.8em;'
-      }
-      if (textDecorations.length > 0) {
-        style += `text-decoration:${textDecorations.join(' ')};`
+        if (mt === 'superscript') superscript = true
+        if (mt === 'subscript') subscript = true
       }
 
       const linkMark = marks.find((m) => m.type === 'link')
@@ -497,11 +661,45 @@ function renderInlineHtml(node: PMNode, ctx: RenderContext): string {
         text = `<a href="${escapeHtml(href)}">${text}</a>`
       }
       if (style) text = `<span style="${style}">${text}</span>`
+      // 加粗、斜体、下划线、删除线一律落在语义标签上，不靠 `<span style>`：
+      // 公众号的编辑器会把贴进去的 HTML 先收进它自己的格式模型再重画，只认
+      // strong / em / u / s 这类标签，`<span style="font-weight:700">` 会被抹平 ——
+      // 表现就是「预览里有粗体，公众号里没有」。语义标签两边都成立，预览和公众号一致。
+      if (textDecorations.includes('underline')) text = `<u style="text-decoration:underline;">${text}</u>`
+      if (textDecorations.includes('line-through')) text = `<s style="text-decoration:line-through;">${text}</s>`
+      if (italic) text = `<em style="font-style:italic;">${text}</em>`
+      if (bold) text = `<strong style="font-weight:700;">${text}</strong>`
+      // 上标/下标同样走标签：`<span style="vertical-align:super">` 在公众号里会被抹成
+      // 普通行内文字（字号也不缩），看起来就是「上标没生效」。`<sup>` / `<sub>` 是标准
+      // 行内标签，公众号和浏览器都认，`vertical-align` + 缩字号只是双保险。
+      // `line-height:0` 防止抬起来的字把整段行距撑开 —— 公众号正文行距 1.9，
+      // 一个上标能把那一行顶出明显的空隙。
+      // 颜色写在标签上：上标 / 下标是「标记」而不是正文，默认用强调色，和正文分开。
+      // 作者手动设过颜色时，里面的 `span style="color:…"` 更靠内，仍然以作者的为准。
+      if (superscript) text = `<sup style="vertical-align:super;font-size:0.75em;line-height:0;color:${supSubColor};">${text}</sup>`
+      if (subscript) text = `<sub style="vertical-align:sub;font-size:0.75em;line-height:0;color:${supSubColor};">${text}</sub>`
       if (hasCode) text = `<code>${text}</code>`
       parts.push(text)
     }
 
     if (type === 'hardBreak') parts.push('<br/>')
+
+    // 行内图标（编辑器里是内联 SVG 的 data URL）：公众号不接受 SVG，也不接受
+    // data: 图片，硬塞进去只会变成一个破图。退化成它的符号本身（Markdown 导出
+    // 用的也是同一个 symbol），至少位置、颜色和「这里有个图标」都还在。
+    if (type === 'inlineIcon') {
+      const attrs = (child.attrs as PMNode | undefined) ?? {}
+      const symbol = (attrs.symbol as string) || '★'
+      const color = attrs.color ? ` style="color:${mapColor(attrs.color as string)};"` : ''
+      parts.push(`<span${color}>${escapeHtml(symbol)}</span>`)
+    }
+
+    // 行内标签（`#标签`）：编辑器里是胶囊，公众号里没有对应物，退化成 Markdown
+    // 里的写法，总比整段文字凭空消失强。
+    if (type === 'inlineTag') {
+      const name = String(((child.attrs as PMNode | undefined)?.name as string) || '').trim()
+      if (name) parts.push(`<span>#${escapeHtml(name)}</span>`)
+    }
 
     // Nested block inside inline context (e.g. paragraph inside blockquote).
     if (type === 'paragraph' || type === 'heading' || type === 'blockquote') {
